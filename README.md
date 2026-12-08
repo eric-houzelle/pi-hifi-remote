@@ -1,65 +1,68 @@
-# Télécommande Hi-Fi pour un Raspberry Pi lecteur Deezer
+# Hi-Fi remote for a Raspberry Pi Deezer player
 
-Une petite appli web, à ouvrir depuis le téléphone, pour piloter un Raspberry Pi
-qui joue Deezer (web) vers un DAC USB : lecture, recherche, bibliothèque, réglage
-du son avec EasyEffects et spectre en direct.
+A small web app, opened from your phone, to control a Raspberry Pi that plays
+Deezer (web player) into a USB DAC: playback, search, library, sound tuning with
+EasyEffects and a live spectrum.
 
-Pas de Bluetooth : le son ne quitte jamais la chaîne Pi → USB → DAC. Le téléphone
-ne fait que télécommande, en Wi-Fi.
+No Bluetooth: the audio never leaves the Pi → USB → DAC chain. The phone is only
+a remote control, over Wi-Fi.
 
-## Ce qu'elle fait
+## Features
 
-- **En cours** : pochette en haute définition, titre, artiste, album, année,
-  barre de lecture, précédent / lecture / suivant, coup de cœur, file « À suivre ».
-  Elle indique aussi le format de la source et celui envoyé au DAC, par exemple :
+- **Now playing** (*En cours*): high-resolution cover art, title, artist, album,
+  year, seek bar, previous / play / next, like button and an "Up next" queue.
+  It also shows the source format and what the DAC actually receives, e.g.
   `Deezer FLAC 16 bits · 44,1 kHz → DAC 32 bits · 192 kHz (rééchantillonné)`.
-- **Chercher** : titres, albums, artistes ; fiches album et artiste.
-- **Ma musique** : Flow et ses humeurs, playlists et coups de cœur (à ouvrir, lire
-  ou lire en aléatoire), artistes et albums suivis.
-- **Son** : spectre en direct (48 bandes, 25 Hz – 20 kHz) et égaliseur 10 bandes
-  d'EasyEffects : activer ou contourner, changer de préréglage, pré-ampli, bandes,
-  remettre à plat, enregistrer un préréglage.
-- Installable comme appli sur l'écran d'accueil (PWA).
+- **Search** (*Chercher*): tracks, albums, artists, with album and artist pages.
+- **My music** (*Ma musique*): Flow and its moods, playlists and liked tracks
+  (open, play or shuffle), followed artists and albums.
+- **Sound** (*Son*): live spectrum (48 bands, 25 Hz – 20 kHz) and EasyEffects'
+  10-band equalizer: enable or bypass, switch presets, preamp, band gains, reset
+  to flat, save a preset.
+- Installable as an app on the home screen (PWA).
 
-## Comment ça marche
+The interface is in French.
+
+## How it works
 
 ```
-téléphone ──HTTP :8090──▶ server.py ──DevTools :9222──▶ Chromium (deezer.com)
-                              │
-                              ├── D-Bus MPRIS (secours si DevTools ne répond pas)
-                              ├── GSettings + CLI ──▶ EasyEffects
-                              └── pw-record (moniteur du DAC) ──▶ FFT ──▶ spectre (SSE)
+phone ──HTTP :8090──▶ server.py ──DevTools :9222──▶ Chromium (deezer.com)
+                          │
+                          ├── D-Bus MPRIS (fallback when DevTools is unavailable)
+                          ├── GSettings + CLI ──▶ EasyEffects
+                          └── pw-record (DAC monitor) ──▶ FFT ──▶ spectrum (SSE)
 ```
 
-- `server.py` : serveur HTTP (bibliothèque standard Python). Il injecte un petit
-  script dans l'onglet Deezer via le protocole Chrome DevTools et s'appuie sur le
-  lecteur de la page (`window.dzPlayer`) et sur l'API interne du site. L'API
-  publique `api.deezer.com` sert à la recherche et aux pochettes en 1000 px.
-- `sound.py` : pilotage d'EasyEffects (GSettings et ligne de commande), format
-  réel du DAC lu dans `/proc/asound`, spectre calculé avec numpy à partir de
-  `pw-record`.
-- `static/` : l'interface, en HTML/JS sans dépendance.
+- `server.py`: HTTP server (Python standard library only). It injects a small
+  script into the Deezer tab through the Chrome DevTools Protocol and drives the
+  page's own player (`window.dzPlayer`) and the site's internal API. The public
+  API at `api.deezer.com` is used for search and 1000 px cover art.
+- `sound.py`: EasyEffects control (GSettings and command line), the DAC's real
+  output format read from `/proc/asound`, and the spectrum, computed with numpy
+  from `pw-record`.
+- `static/`: the interface, plain HTML/JS with no dependencies.
 
-> Le pilotage de la lecture repose sur le fonctionnement interne du lecteur web de
-> Deezer, qui n'est ni documenté ni garanti : une mise à jour du site peut le casser.
-> Projet personnel, sans lien avec Deezer.
+> Playback control relies on the internals of Deezer's web player, which are
+> neither documented nor guaranteed: a site update can break it. This is a
+> personal project, not affiliated with Deezer.
 
-## Installation sur le Pi
+## Installing on the Pi
 
-Testé sur un Raspberry Pi 5 sous Raspberry Pi OS (trixie), session labwc
-(Wayland), PipeWire, un DAC USB et un compte Deezer connecté dans Chromium.
+Tested on a Raspberry Pi 5 running Raspberry Pi OS (trixie), with a labwc
+(Wayland) session, PipeWire, a USB DAC and a Deezer account signed in in
+Chromium.
 
-1. Paquets :
+1. Packages:
 
    ```sh
    sudo apt install python3-websocket python3-dbus python3-gi python3-numpy \
                     pipewire-bin easyeffects
    ```
 
-2. Copier le dossier dans `~/deezer-remote`.
+2. Copy this folder to `~/deezer-remote`.
 
-3. Lancer Chromium sur Deezer avec le port DevTools ouvert, dans
-   `~/.config/labwc/autostart` (le port n'écoute que sur 127.0.0.1) :
+3. Start Chromium on Deezer with the DevTools port open, in
+   `~/.config/labwc/autostart` (the port only listens on 127.0.0.1):
 
    ```sh
    chromium --app=https://www.deezer.com/fr/ \
@@ -68,11 +71,11 @@ Testé sur un Raspberry Pi 5 sous Raspberry Pi OS (trixie), session labwc
             --autoplay-policy=no-user-gesture-required &
    ```
 
-   `restart-chromium.sh` relance ce Chromium à partir de cette ligne (utile
-   après l'avoir modifiée, ou depuis une session SSH).
+   `restart-chromium.sh` restarts that Chromium from this line (handy after
+   editing it, or from an SSH session).
 
-4. Démarrer EasyEffects en service avec la session, avec
-   `~/.config/autostart/easyeffects-service.desktop` :
+4. Start EasyEffects as a service with the session, with
+   `~/.config/autostart/easyeffects-service.desktop`:
 
    ```ini
    [Desktop Entry]
@@ -81,7 +84,7 @@ Testé sur un Raspberry Pi 5 sous Raspberry Pi OS (trixie), session labwc
    Exec=easyeffects --gapplication-service
    ```
 
-5. Installer le serveur comme service utilisateur :
+5. Install the server as a user service:
 
    ```sh
    mkdir -p ~/.config/systemd/user
@@ -90,22 +93,21 @@ Testé sur un Raspberry Pi 5 sous Raspberry Pi OS (trixie), session labwc
    systemctl --user enable --now deezer-remote
    ```
 
-6. Ouvrir `http://<ip-du-pi>:8090` sur le téléphone, puis « Ajouter à l'écran
-   d'accueil ».
+6. Open `http://<pi-address>:8090` on your phone, then "Add to home screen".
 
-Variables d'environnement facultatives : `REMOTE_HOST` (défaut `0.0.0.0`),
-`REMOTE_PORT` (défaut `8090`), `CDP_PORT` (défaut `9222`).
+Optional environment variables: `REMOTE_HOST` (default `0.0.0.0`),
+`REMOTE_PORT` (default `8090`), `CDP_PORT` (default `9222`).
 
-### Conseil : Wi-Fi sans économie d'énergie
+### Tip: turn off Wi-Fi power saving
 
-L'économie d'énergie du Wi-Fi du Pi retarde les paquets et fait saccader le
-spectre. Pour la couper sur la connexion utilisée :
+The Pi's Wi-Fi power saving delays packets and makes the spectrum stutter. To
+turn it off on the connection in use:
 
 ```sh
-sudo nmcli connection modify "<nom-de-la-connexion>" 802-11-wireless.powersave 2
+sudo nmcli connection modify "<connection-name>" 802-11-wireless.powersave 2
 ```
 
-## Sécurité
+## Security
 
-Le serveur n'a ni mot de passe ni HTTPS : il est fait pour le réseau local de la
-maison. Ne l'exposez pas sur Internet (pas de redirection de port vers le 8090).
+The server has no password and no HTTPS: it is meant for your home network. Do
+not expose it to the Internet (no port forwarding to 8090).
