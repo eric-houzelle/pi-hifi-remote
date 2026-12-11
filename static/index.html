@@ -18,6 +18,7 @@
     --accent-ink: #1b1508;
     --radius: 14px;
     --tabs-h: 64px;
+    --mini-h: 60px;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
@@ -118,12 +119,20 @@
   .chip:active { border-color: var(--muted); }
   .filter { margin-bottom: 12px; }
 
-  /* Fiche album / artiste */
+  /* Fiche album / artiste / playlist : par-dessus les vues, sous le mini-lecteur et les onglets */
   .sheet { position: fixed; inset: 0; z-index: 10; background: var(--bg); overflow-y: auto;
-    padding: max(12px, env(safe-area-inset-top)) 18px calc(32px + env(safe-area-inset-bottom));
+    padding: 0 18px calc(var(--tabs-h) + 24px + env(safe-area-inset-bottom));
     transform: translateY(100%); transition: transform .25s ease; }
   .sheet.open { transform: none; }
-  .sheet .close { width: 44px; height: 44px; display: grid; place-items: center; margin-left: -10px; }
+  /* En-tête collé en haut : la flèche de retour reste visible pendant le défilement */
+  .sheet-head { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 4px;
+    margin: 0 -18px; padding: max(6px, env(safe-area-inset-top)) 18px 6px 8px; transition: background .2s, box-shadow .2s; }
+  .sheet.lifted .sheet-head { background: rgba(16,16,20,.92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    box-shadow: 0 1px 0 var(--line); }
+  .sheet-title { flex: 1; min-width: 0; font-weight: 700; opacity: 0; transition: opacity .2s; }
+  .sheet.scrolled .sheet-title { opacity: 1; }
+  .sheet .close { width: 44px; height: 44px; display: grid; place-items: center; flex: none; border-radius: 50%; }
+  .sheet .close:active { background: rgba(255,255,255,.08); }
   .sheet .close svg { width: 28px; height: 28px; stroke: var(--text); }
   .hero { text-align: center; }
   .hero img { width: min(70%, 320px); aspect-ratio: 1; object-fit: cover; margin: 4px auto 0; border-radius: var(--radius);
@@ -170,8 +179,25 @@
     border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; letter-spacing: .06em; text-transform: uppercase; }
   .eq-actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
 
+  /* Mini-lecteur : sur toutes les pages sauf « En cours » */
+  .mini { position: fixed; z-index: 12; left: 8px; right: 8px; bottom: calc(var(--tabs-h) + 6px + env(safe-area-inset-bottom));
+    height: var(--mini-h); display: flex; align-items: center; gap: 2px; padding: 0 6px 0 8px; border-radius: 12px; overflow: hidden;
+    background: rgba(40,40,48,.94); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+  .mini[hidden] { display: none; }
+  .mini-open { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 10px; text-align: left; }
+  .mini-open img, .mini-open .ph { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; background: var(--panel); flex: none; }
+  .mini-open .text { min-width: 0; display: flex; flex-direction: column; }
+  .mini-open .t { font-size: 15px; font-weight: 600; }
+  .mini-open .s { font-size: 13px; color: var(--muted); }
+  .mini-btn { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; flex: none; }
+  .mini-btn:active { background: rgba(255,255,255,.08); }
+  .mini-btn svg { width: 26px; height: 26px; fill: var(--text); }
+  .mini-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(255,255,255,.1); pointer-events: none; }
+  .mini-bar span { display: block; height: 100%; width: 0; background: var(--accent); }
+  .has-mini .view, .has-mini .sheet { padding-bottom: calc(var(--tabs-h) + var(--mini-h) + 30px + env(safe-area-inset-bottom)); }
+
   /* Onglets */
-  nav.tabs { position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; display: flex;
+  nav.tabs { position: fixed; z-index: 12; left: 0; right: 0; bottom: 0; display: flex;
     height: calc(var(--tabs-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
     background: rgba(16,16,20,.92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
     border-top: 1px solid var(--line); }
@@ -183,6 +209,7 @@
   #toast { position: fixed; z-index: 20; left: 50%; bottom: calc(var(--tabs-h) + 18px + env(safe-area-inset-bottom));
     transform: translateX(-50%) translateY(20px); opacity: 0; background: #2b2b33; color: var(--text);
     padding: 10px 16px; border-radius: 10px; font-size: 14px; transition: .2s; pointer-events: none; max-width: 90vw; }
+  .has-mini #toast { bottom: calc(var(--tabs-h) + var(--mini-h) + 18px + env(safe-area-inset-bottom)); }
   #toast.show { opacity: 1; transform: translateX(-50%); }
   #toast.error { background: #5a1f1f; }
 </style>
@@ -248,8 +275,21 @@
 </main>
 
 <div class="sheet" id="sheet">
-  <button class="close" id="sheet-close" aria-label="Fermer"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></button>
+  <div class="sheet-head">
+    <button class="close" id="sheet-close" aria-label="Retour"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" id="sheet-close-icon"></svg></button>
+    <span class="sheet-title ellipsis" id="sheet-title"></span>
+  </div>
   <div id="sheet-body"></div>
+</div>
+
+<div class="mini" id="mini" hidden>
+  <button class="mini-open" id="mini-open" aria-label="Ouvrir le lecteur">
+    <img id="mini-cover" alt="">
+    <span class="text"><span class="t ellipsis" id="mini-title"></span><span class="s ellipsis" id="mini-artist"></span></span>
+  </button>
+  <button class="mini-btn" id="mini-toggle" aria-label="Lecture / pause"><svg viewBox="0 0 24 24" id="mini-toggle-icon"></svg></button>
+  <button class="mini-btn" id="mini-next" aria-label="Suivant"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+  <div class="mini-bar"><span id="mini-p"></span></div>
 </div>
 
 <nav class="tabs">
@@ -293,8 +333,10 @@ async function act(path, body, okMsg) {
 
 /* ---------- Onglets ---------- */
 document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => {
+  closeSheets();
   document.querySelectorAll('nav.tabs button').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + b.dataset.view));
+  updateMini();
   if (b.dataset.view === 'library') loadLibrary();
   onSoundTab(b.dataset.view === 'sound');
   if (b.dataset.view === 'search') setTimeout(() => $('#q').focus(), 50);
@@ -302,6 +344,7 @@ document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => {
 
 /* ---------- En cours ---------- */
 let state = null, stateAt = 0, seeking = false, lastCover = null, lastUpKey = null;
+let sheets = [];  // fiches ouvertes les unes sur les autres ; la dernière est affichée
 
 function position() {
   if (!state) return 0;
@@ -317,6 +360,27 @@ function renderProgress() {
   seek.style.setProperty('--p', d ? (p / d * 100) + '%' : '0%');
   $('#elapsed').textContent = fmt(p);
   $('#remaining').textContent = '-' + fmt(d - p);
+  $('#mini-p').style.width = d ? (p / d * 100) + '%' : '0';
+}
+
+/* Mini-lecteur : visible partout sauf sur « En cours » sans fiche ouverte */
+function updateMini() {
+  const onNow = $('#view-now').classList.contains('active') && !sheets.length;
+  const show = !!(state && state.track) && !onNow;
+  $('#mini').hidden = !show;
+  document.body.classList.toggle('has-mini', show);
+}
+function renderMini(s) {
+  const t = s.track;
+  if (t) {
+    $('#mini-title').textContent = t.title;
+    $('#mini-artist').textContent = t.artist || '';
+    const small = t.cover ? t.cover.replace(/\/\d+x\d+-/, '/120x120-') : '';
+    const img = $('#mini-cover');
+    if (img.getAttribute('src') !== small) { if (small) img.src = small; else img.removeAttribute('src'); }
+  }
+  $('#mini-toggle-icon').innerHTML = s.status === 'Playing' ? ICON_PAUSE : ICON_PLAY;
+  updateMini();
 }
 
 function render() {
@@ -364,6 +428,7 @@ function render() {
       <span class="ellipsis muted" style="display:block;font-size:14px">${esc(x.artist)}</span></span>
       <span class="dur">${fmt(x.duration)}</span>
     </button>`).join(''); }
+  renderMini(s);
   renderProgress();
 }
 
@@ -379,11 +444,14 @@ setInterval(renderProgress, 250);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 poll();
 
-$('#toggle').onclick = () => {
+function togglePlay() {
   if (state) { state.status = state.status === 'Playing' ? 'Paused' : 'Playing'; state.position = position(); stateAt = Date.now(); render(); }
   act('/api/control', {action: 'toggle'});
-};
-$('#next').onclick = () => act('/api/control', {action: 'next'});
+}
+$('#toggle').onclick = togglePlay;
+$('#mini-toggle').onclick = togglePlay;
+$('#next').onclick = $('#mini-next').onclick = () => act('/api/control', {action: 'next'});
+$('#mini-open').onclick = () => document.querySelector('nav.tabs [data-view="now"]').click();
 $('#prev').onclick = () => act('/api/control', {action: 'prev'});
 $('#like').onclick = () => {
   if (state) { state.liked = !state.liked; render(); }
@@ -494,17 +562,61 @@ function renderLibrary(filter) {
   input.oninput = () => { const pos = input.selectionStart; renderLibrary(input.value); const n = $('#albfilter'); n.focus(); n.setSelectionRange(pos, pos); };
 }
 
-/* ---------- Fiches ---------- */
+/* ---------- Fiches ----------
+   Chaque fiche ouverte (album, artiste, playlist) s'empile sur la précédente et ajoute une
+   entrée à l'historique du navigateur : la flèche, comme le geste « retour » d'Android,
+   ramène à la fiche d'avant, puis ferme la dernière. */
 const sheet = $('#sheet');
-function openSheet(html) { $('#sheet-body').innerHTML = html; sheet.scrollTop = 0; sheet.classList.add('open'); }
-$('#sheet-close').onclick = () => sheet.classList.remove('open');
-sheet.addEventListener('click', e => { if (e.target.closest('[data-act]') && !e.target.closest('[data-act="album"],[data-act="artist"],[data-act="open-playlist"]')) setTimeout(() => sheet.classList.remove('open'), 150); });
+const ICON_DOWN = '<path d="M6 9l6 6 6-6"/>', ICON_BACK = '<path d="M15 6l-6 6 6 6"/>';
+const LOADING = '<p class="empty">Chargement…</p>';
+history.replaceState({sheet: 0}, '');
+
+function showTopSheet() {
+  const top = sheets[sheets.length - 1];
+  if (!top) { sheet.classList.remove('open'); updateMini(); return; }
+  $('#sheet-body').innerHTML = top.html;
+  $('#sheet-title').textContent = top.title;
+  $('#sheet-close-icon').innerHTML = sheets.length > 1 ? ICON_BACK : ICON_DOWN;
+  sheet.classList.add('open');
+  sheet.scrollTop = top.scroll;
+  onSheetScroll();
+  updateMini();
+}
+function pushSheet() {
+  const cur = sheets[sheets.length - 1];
+  if (cur) cur.scroll = sheet.scrollTop;
+  const page = {html: LOADING, title: '', scroll: 0};
+  sheets.push(page);
+  history.pushState({sheet: sheets.length}, '');
+  showTopSheet();
+  return page;
+}
+function fillSheet(page, html, title) {
+  page.html = html; page.title = title || '';
+  if (sheets[sheets.length - 1] === page) { $('#sheet-body').innerHTML = html; $('#sheet-title').textContent = page.title; onSheetScroll(); }
+}
+function closeSheets() { if (sheets.length) history.go(-sheets.length); }
+window.addEventListener('popstate', e => {
+  const depth = Math.min((e.state && e.state.sheet) || 0, sheets.length);
+  if (depth === sheets.length) return;
+  sheets.length = depth;
+  showTopSheet();
+});
+$('#sheet-close').onclick = () => history.back();
+
+// En-tête opaque dès qu'on défile ; le titre y apparaît quand celui de la fiche est passé dessous.
+function onSheetScroll() {
+  sheet.classList.toggle('lifted', sheet.scrollTop > 4);
+  const t = $('#sheet-body .hero .title'), head = sheet.querySelector('.sheet-head');
+  sheet.classList.toggle('scrolled', !!t && t.getBoundingClientRect().bottom < head.getBoundingClientRect().bottom);
+}
+sheet.addEventListener('scroll', onSheetScroll, {passive: true});
 
 async function openAlbum(id) {
-  openSheet('<p class="empty">Chargement…</p>');
+  const page = pushSheet();
   try {
     const a = await api('/api/album/' + id);
-    openSheet(`
+    fillSheet(page, `
       <div class="hero">
         <img src="${esc(a.cover)}" alt="">
         <div class="title">${esc(a.title)}</div>
@@ -519,17 +631,17 @@ async function openAlbum(id) {
           ${t.artist !== a.artist ? `<span class="ellipsis muted" style="display:block;font-size:14px">${esc(t.artist)}</span>` : ''}</span>
           <span class="dur">${fmt(t.duration)}</span>
         </button>`).join('')}</div>
-      ${a.label ? `<p class="muted" style="font-size:13px;margin-top:18px">${esc(a.label)}</p>` : ''}`);
-  } catch (e) { openSheet(`<p class="empty">${esc(e.message)}</p>`); }
+      ${a.label ? `<p class="muted" style="font-size:13px;margin-top:18px">${esc(a.label)}</p>` : ''}`, a.title);
+  } catch (e) { fillSheet(page, `<p class="empty">${esc(e.message)}</p>`); }
 }
 
 async function openPlaylist(id) {
-  openSheet('<p class="empty">Chargement…</p>');
+  const page = pushSheet();
   try {
     const p = await api('/api/playlist/' + id);
     const playable = p.tracks.filter(t => t.available).length;
     const small = c => c ? c.replace(/\/\d+x\d+-/, '/120x120-') : null;
-    openSheet(`
+    fillSheet(page, `
       <div class="hero">
         <img src="${esc(p.cover)}" alt="">
         <div class="title">${esc(p.title)}</div>
@@ -541,15 +653,15 @@ async function openPlaylist(id) {
       </div>
       <div class="list">${p.tracks.map(t => t.available
         ? row(small(t.cover), t.title, `${t.artist} · ${t.album}`, `data-act="pl-track" data-id="${p.id}" data-track="${esc(t.id)}" data-label="${esc(t.title)}"`, `<span class="dur">${fmt(t.duration)}</span>`)
-        : row(small(t.cover), t.title, `${t.artist} · indisponible`, 'disabled').replace('class="row"', 'class="row off"')).join('')}</div>`);
-  } catch (e) { openSheet(`<p class="empty">${esc(e.message)}</p>`); }
+        : row(small(t.cover), t.title, `${t.artist} · indisponible`, 'disabled').replace('class="row"', 'class="row off"')).join('')}</div>`, p.title);
+  } catch (e) { fillSheet(page, `<p class="empty">${esc(e.message)}</p>`); }
 }
 
 async function openArtist(id) {
-  openSheet('<p class="empty">Chargement…</p>');
+  const page = pushSheet();
   try {
     const a = await api('/api/artist/' + id);
-    openSheet(`
+    fillSheet(page, `
       <div class="hero">
         <img src="${esc(a.picture)}" alt="" class="round">
         <div class="title">${esc(a.name)}</div>
@@ -562,8 +674,8 @@ async function openArtist(id) {
       <h2>Titres populaires</h2>
       <div class="list">${a.top.map(t => row(t.cover, t.title, t.album, trackAttrs(t), `<span class="dur">${fmt(t.duration)}</span>`)).join('')}</div>
       <h2>Albums</h2>
-      <div class="grid">${a.albums.map(al => tile(al.cover, al.title, al.year, `data-act="album" data-id="${al.id}"`)).join('')}</div>`);
-  } catch (e) { openSheet(`<p class="empty">${esc(e.message)}</p>`); }
+      <div class="grid">${a.albums.map(al => tile(al.cover, al.title, al.year, `data-act="album" data-id="${al.id}"`)).join('')}</div>`, a.name);
+  } catch (e) { fillSheet(page, `<p class="empty">${esc(e.message)}</p>`); }
 }
 
 /* ---------- Format joué / DAC ---------- */
