@@ -591,7 +591,13 @@ def current_state():
     state["source"] = source_format(state["track"], state["quality"]) if state["mode"] == "full" else None
     state["dac"] = sound.dac_format()
     state["eq"] = sound_summary()
+    state["ui"] = ui_version()
     return state
+
+
+def ui_version():
+    """Date de la dernière modification de l'interface : la page se recharge quand elle change."""
+    return str(max((e.stat().st_mtime_ns for e in os.scandir(STATIC_DIR) if e.is_file()), default=0))
 
 
 def playback_state():

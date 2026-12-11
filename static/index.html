@@ -435,9 +435,20 @@ function render() {
 let polling = false;
 async function poll() {
   if (polling) return; polling = true;
-  try { state = await api('/api/state'); stateAt = Date.now(); render(); }
+  try { state = await api('/api/state'); stateAt = Date.now(); render(); checkUpdate(state.ui); }
   catch (e) { /* réseau coupé : on réessaie au prochain tour */ }
   finally { polling = false; }
+}
+
+// Nouvelle version de l'interface installée sur le Pi : la page se recharge d'elle-même,
+// mais seulement quand rien n'est en cours (ni fiche ouverte, ni saisie, ni curseur tenu).
+let uiVersion = null;
+function checkUpdate(v) {
+  if (!v) return;
+  if (uiVersion === null) { uiVersion = v; return; }
+  if (v === uiVersion) return;
+  const busy = sheets.length || seeking || dragging || (document.activeElement && document.activeElement.matches('input'));
+  if (!busy) location.reload();
 }
 setInterval(() => { if (!document.hidden) poll(); }, 1500);
 setInterval(renderProgress, 250);
