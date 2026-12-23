@@ -21,9 +21,9 @@ a remote control, over Wi-Fi.
 - **Sound** (*Son*): live spectrum (48 bands, 25 Hz – 20 kHz) and EasyEffects'
   10-band equalizer: enable or bypass, switch presets, preamp, band gains, reset
   to flat, save a preset.
-- **Play history**: every track played is recorded on the Pi, even when no phone has
-  the page open (see [Recorded plays](#recorded-plays)). Nothing shows it in the
-  interface yet.
+- **Play history** (*Écoutes*): the tracks played, grouped by day, at the phone's local
+  time. Tap one to play it again, or remove it from the history. They are recorded on
+  the Pi even when no phone has the page open (see [Recorded plays](#recorded-plays)).
 - Installable as an app on the home screen (PWA).
 
 The interface is in French.
@@ -49,8 +49,8 @@ phone ──HTTP :8090──▶ server.py ──DevTools :9222──▶ Chromium
   `python3 -m unittest discover -s tests`.
 - `player_watch.py`: reads the player's state every 2 seconds in the background and
   tells its subscribers when the track or the playback status changes.
-- `plays.py`: works out from those readings what was really listened to, and
-  records it in SQLite.
+- `plays.py`: works out from those readings what was really listened to, records it in
+  SQLite and reads the history back page by page.
 - `demo_player.py`, `demo_sound.py`: the simulated player of the demo mode (below).
 - `static/`: the interface, plain HTML/JS with no dependencies.
 
@@ -139,6 +139,14 @@ seconds.
 - If Chromium is missing or the database cannot be used, the remote keeps working and
   the error goes to the log (`journalctl --user -u deezer-remote`). An unreadable
   database is never overwritten: move it away and a new one is created.
+
+The *Écoutes* tab reads and edits this history through two requests:
+
+- `GET /api/plays?before=<id>&limit=50` returns `{"plays": [...], "more": true}`, latest
+  first. `before` is the id of the last play already received, left out for the first
+  page; `limit` is 50 by default, 200 at most; `more` tells whether older plays remain.
+- `DELETE /api/plays/<id>` removes one play for good. Removing the play in progress works
+  too: the rest of that play is not recorded.
 
 The schema version is in `PRAGMA user_version`. In demo mode, plays go to `demo.db`
 instead, so invented tracks never mix with yours.
