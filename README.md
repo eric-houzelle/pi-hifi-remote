@@ -27,7 +27,8 @@ a remote control, over Wi-Fi.
 - **Lyrics**: the server finds the current track's lyrics, synchronised when they exist
   (see [Lyrics](#lyrics)). Nothing shows them in the interface yet.
 - **Party mode**: guests propose tracks and vote, the best ranked one plays next (see
-  [Party mode](#party-mode)). Only the server side exists so far.
+  [Party mode](#party-mode)). The host runs it from *En cours* (*Soirée*); guests get their
+  own page, `/soiree`, by scanning a QR code.
 - Installable as an app on the home screen (PWA).
 
 The interface is in French.
@@ -58,11 +59,15 @@ phone ──HTTP :8090──▶ server.py ──DevTools :9222──▶ Chromium
 - `plays.py`: works out from those readings what was really listened to, and
   records it in SQLite.
 - `party.py`: the party: guests, common queue, votes, and which track plays next.
+- `party_invite.py`: the address and the QR code given to guests; `qr.py` draws the QR code,
+  without any dependency or outside service.
 - `lyrics.py`: finds the current track's lyrics on LRCLIB and keeps them on disk;
   `lrc.py` reads the LRC format (lines with their times).
 - `demo_player.py`, `demo_sound.py`, `demo_lyrics.py`: the simulated player of the
   demo mode (below).
-- `static/`: the interface, plain HTML/JS with no dependencies.
+- `static/`: the interface, plain HTML/JS with no dependencies: `index.html` is the remote,
+  `soiree.html` the guests' page, `party-host.js` the host's party screen and `party.js` what
+  both share.
 
 > Playback control relies on the internals of Deezer's web player, which are
 > neither documented nor guaranteed: a site update can break it. This is a
@@ -159,6 +164,24 @@ instead, so invented tracks never mix with yours.
 The host starts a party with a background playlist and gives its 5-character code to the
 guests. There is one party at a time.
 
+**Host.** In *En cours*, *Soirée* opens the party screen: choose the background playlist and
+start. It then shows the guests' address, the code and a QR code that opens their page with the
+code filled in, the current track, and the queue with its votes. From there the host removes a
+track, skips to the next one, or ends the party (after a confirmation).
+
+The address is the one the host's own page was opened with. Opened on the Pi itself
+(`localhost`), it is replaced by the Pi's name on the local network, such as
+`raspberrypi.local`, which some Android phones do not understand: open the remote by its IP
+address when in doubt.
+
+**Guests.** `/soiree` asks for a first name and the code, then shows the current track, the
+ranked queue and a search to propose tracks. A tap votes, another one withdraws the vote. The
+page has no playback, volume or equalizer control, and no link to the remote. It follows the
+queue live, reconnects by itself when the Wi-Fi comes back, and the phone remembers the guest
+across reloads until the party ends.
+
+The rules:
+
 - A guest joins with the code and a first name (20 characters at most) and gets a secret
   token. Two guests may have the same name.
 - A guest can have 3 proposals waiting. Proposing counts as a vote; proposing a track that
@@ -186,6 +209,7 @@ never written to a log.
 | Request | Body | Who |
 |---|---|---|
 | `GET /api/party` | | host: queue and code |
+| `GET /api/party/invite` | | host: `code`, `url` of the guests' page and `qr` (SVG) |
 | `POST /api/party/start` | `playlist_id` (or `"loved"`) | host |
 | `POST /api/party/stop`, `POST /api/party/next` | | host |
 | `POST /api/party/remove` | `id` (of the proposal) | host |
@@ -196,7 +220,8 @@ never written to a log.
 
 `events` sends the queue on connection and at every change. With a token it also tells what
 that guest proposed (`mine`) and voted for (`voted`), and ends with the party; the token is
-optional, for the host. Refusals come as `{"error": "…"}`, in French: 403 for a wrong code or
+optional, for the host. A quiet stream sends a comment every 5 seconds, so that a page can tell
+a dropped connection from a calm evening. Refusals come as `{"error": "…"}`, in French: 403 for a wrong code or
 token, 409 when the party's rules say no, 400 for an invalid request.
 
 ## Lyrics
@@ -250,7 +275,8 @@ stopped and the spectrum shows nothing, even on the Pi.
 python3 -m unittest discover -s tests
 ```
 
-They need neither Chromium, D-Bus nor a network.
+They need neither Chromium, D-Bus nor a network. The one that checks how the party pages
+reconnect runs their JavaScript with Node.js, and is skipped where it is not installed.
 
 ## Security
 

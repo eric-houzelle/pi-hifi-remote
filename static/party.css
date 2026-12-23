@@ -1,0 +1,23 @@
+/* Mode soirée : ce que partagent la page des invités et l'écran de l'hôte */
+.row .text > span { display: block; }
+.row .detail { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.row img:not([src]) { content: linear-gradient(var(--panel), var(--panel)); }  /* sans pochette : pas de cadre */
+.votes { flex: none; min-width: 52px; height: 40px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line);
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.votes::before { content: "▲"; font-size: 11px; }
+.offline { background: #3a2a12; color: #f3d9a4; border-radius: 10px; padding: 10px 12px; font-size: 14px; margin: 0 0 14px; }
+.offline[hidden] { display: none; }
+
+/* Écran de l'hôte */
+.party-invite { text-align: center; }
+.party-address { font-weight: 700; font-size: 18px; overflow-wrap: anywhere; margin: 6px 0 12px; }
+.party-qr { width: min(100%, 240px); aspect-ratio: 1; margin: 0 auto; border-radius: 10px; }
+.party-qr[hidden] { display: none; }
+.party-code { font-size: 38px; font-weight: 800; letter-spacing: .2em; margin-right: -.2em; color: var(--accent); }
+.party-remove { flex: none; width: 44px; height: 44px; border-radius: 50%; color: var(--muted); }
+.party-remove:active { background: rgba(255,255,255,.08); }
+.party-end { margin-top: 32px; }
+#party-host .btn:disabled, .party-remove:disabled { opacity: .4; }
+#party-host .tick { visibility: hidden; color: var(--accent); font-weight: 700; padding: 0 8px; }
+#party-host [aria-pressed=true] .tick { visibility: visible; }
+#party-host [aria-pressed=true] { background: rgba(217,178,108,.12); }

@@ -17,6 +17,7 @@ Avec REMOTE_DEMO=1, un lecteur simulé (demo_player.py) remplace Chromium et MPR
 import hashlib
 import json
 import os
+import socket
 import threading
 import time
 import urllib.parse
@@ -38,6 +39,7 @@ else:
     import sound
 import lyrics
 import party
+import party_invite
 import player_watch
 import plays
 from sleep_timer import SleepTimer
@@ -58,6 +60,12 @@ STATIC_TYPES = {
     ".json": "application/manifest+json",
     ".png": "image/png",
 }
+# Addresses given to people; every other file is asked for by its name.
+PAGES = {"": "index.html", "/": "index.html", party_invite.PAGE: "soiree.html"}
+
+# Seconds between two signs of life on a quiet party stream: a page that hears nothing for
+# longer knows that its Wi-Fi dropped, and reconnects.
+PARTY_HEARTBEAT = 5
 
 
 class Unavailable(Exception):
@@ -648,6 +656,7 @@ def current_state():
     state["dac"] = sound.dac_format()
     state["eq"] = sound_summary()
     state["sleep"] = sleep_timer.remaining()
+    state["party"] = soiree.active
     state["ui"] = ui_version()
     if DEMO:
         state["demo"] = {"speed": chromium.speed}
@@ -771,6 +780,14 @@ def party_command(action, body):
     else:
         raise ValueError("action inconnue")
     return soiree.host_view()
+
+
+def party_invitation(host):
+    """What the host shows to the guests; `host` is the address the host's own page was opened with."""
+    view = soiree.host_view()
+    if not view["active"]:
+        raise party.PartyError("Aucune soirée en cours")
+    return party_invite.invite(host, PORT, view["code"], socket.gethostname())
 
 
 def start_recording():
@@ -901,6 +918,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._spectrum()
         if path == "/api/party":
             return self._guard(soiree.host_view)
+        if path == "/api/party/invite":
+            return self._guard(lambda: party_invitation(self.headers.get("Host")))
         if path == "/api/party/events":
             return self._party_events((q.get("token") or [None])[0])
         return self._static(path)
@@ -944,7 +963,7 @@ class Handler(BaseHTTPRequestHandler):
         version = None
         try:
             while True:
-                view, version = soiree.next_view(token, version)
+                view, version = soiree.next_view(token, version, PARTY_HEARTBEAT)
                 if view is None:
                     self.wfile.write(b": en attente\n\n")
                 else:
@@ -992,7 +1011,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(HTTPStatus.OK, data, ctype)
 
     def _static(self, path):
-        name = "index.html" if path in ("/", "") else path.lstrip("/")
+        name = PAGES.get(path) or path.lstrip("/")
         full = os.path.realpath(os.path.join(STATIC_DIR, name))
         if not full.startswith(os.path.realpath(STATIC_DIR) + os.sep) or not os.path.isfile(full):
             return self._send(HTTPStatus.NOT_FOUND, {"error": "introuvable"})
