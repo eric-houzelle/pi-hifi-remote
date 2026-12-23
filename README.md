@@ -24,8 +24,8 @@ a remote control, over Wi-Fi.
 - **Play history**: every track played is recorded on the Pi, even when no phone has
   the page open (see [Recorded plays](#recorded-plays)). Nothing shows it in the
   interface yet.
-- **Lyrics**: the server finds the current track's lyrics, synchronised when they exist
-  (see [Lyrics](#lyrics)). Nothing shows them in the interface yet.
+- **Lyrics** (*Paroles*, in *En cours*): a full-screen karaoke view, where the current line
+  stands out and the text scrolls with the music (see [Karaoke view](#karaoke-view)).
 - Installable as an app on the home screen (PWA).
 
 The interface is in French.
@@ -58,7 +58,8 @@ phone ──HTTP :8090──▶ server.py ──DevTools :9222──▶ Chromium
   `lrc.py` reads the LRC format (lines with their times).
 - `demo_player.py`, `demo_sound.py`, `demo_lyrics.py`: the simulated player of the
   demo mode (below).
-- `static/`: the interface, plain HTML/JS with no dependencies.
+- `static/`: the interface, plain HTML/JS with no dependencies. `karaoke.js` works out the
+  current line of the lyrics, `karaoke-view.js` and `karaoke.css` show it.
 
 > Playback control relies on the internals of Deezer's web player, which are
 > neither documented nor guaranteed: a site update can break it. This is a
@@ -174,6 +175,24 @@ instead, so invented tracks never mix with yours.
   message in `error`. It is not kept, playback is not affected, and a slow search goes on
   in the background for the next request.
 
+### Karaoke view
+
+The *Paroles* button of *En cours* opens the lyrics in full screen; they are only asked for
+while this view is open, and follow the track by themselves.
+
+- The page reads the player's position every 1.5 seconds and estimates it in between.
+  `age`, in `GET /api/state`, is the number of seconds between the reading of the position
+  and the answer, so that a slow answer does not delay the lyrics.
+- *Retarder* and *Avancer* show the lyrics half a second later or earlier. The setting is
+  kept for that track, in that phone's browser.
+- Touching a line plays from there. Scrolling by hand stops following the music;
+  *Reprendre* starts again. In limited mode (MPRIS alone), Deezer ignores jumps.
+- Lyrics without times are shown whole, to scroll by hand.
+- The text gets bigger on a large screen or in landscape, to be read from a distance.
+- The screen stays on if the browser allows it. Most only do over HTTPS, which this server
+  does not provide: the screen then turns off as usual.
+- With the system's "reduce motion" setting, lines change without animation.
+
 ## Demo mode
 
 To work on the interface without a Pi, Chromium or a Deezer account:
@@ -201,7 +220,8 @@ stopped and the spectrum shows nothing, even on the Pi.
 python3 -m unittest discover -s tests
 ```
 
-They need neither Chromium, D-Bus nor a network.
+They need neither Chromium, D-Bus nor a network. Those of `static/karaoke.js` run it with
+Node, and are skipped when `node` is not installed.
 
 ## Security
 

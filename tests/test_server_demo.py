@@ -45,6 +45,31 @@ class DemoServerTest(unittest.TestCase):
         self.assertFalse(s["eq"]["running"])
         json.dumps(s, allow_nan=False)
 
+    def test_age_of_the_position(self):
+        """Ce que le serveur lit après la position prend du temps : la page doit pouvoir en tenir compte."""
+        clock = mock.Mock(**{"monotonic.return_value": 100.0})
+
+        def slow_dac():
+            clock.monotonic.return_value += 0.7
+
+        with mock.patch.object(self.server, "time", clock), \
+                mock.patch.object(self.server.sound, "dac_format", side_effect=slow_dac):
+            s = self.server.current_state()
+        self.assertEqual(s["age"], 0.7)
+        self.assertNotIn("read_at", s)
+
+    def test_the_page_finds_its_files(self):
+        with open(os.path.join(ROOT, "static", "index.html"), encoding="utf-8") as f:
+            names = re.findall(r'(?:src|href)="([\w-]+\.(?:js|css))"', f.read())
+        self.assertIn("karaoke.js", names)
+        for name in names:
+            handler = self.server.Handler.__new__(self.server.Handler)
+            handler.path = "/" + name
+            with mock.patch.object(handler, "_send") as send:
+                handler.do_GET()
+            self.assertEqual(send.call_args[0][0], 200, name)
+            self.assertRegex(send.call_args[0][2], "^text/(javascript|css)")
+
     def test_commands_go_through_the_usual_functions(self):
         srv = self.server
         srv.control("pause")
