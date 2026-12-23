@@ -7,6 +7,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <title>Hi-Fi</title>
+<link rel="stylesheet" href="party.css">
 <link rel="stylesheet" href="karaoke.css">
 <style>
   :root {
@@ -271,6 +272,7 @@
     <div class="sleep">
       <button class="chip" id="karaoke-open" aria-haspopup="dialog">Paroles</button>
       <button class="chip" id="sleep" aria-expanded="false" aria-controls="sleep-menu">Minuterie</button>
+      <button class="chip" id="party">Soirée</button>
       <div class="chips" id="sleep-menu" role="group" aria-label="Arrêter la lecture dans" hidden>
         <button class="chip" data-sleep="15">15 min</button>
         <button class="chip" data-sleep="30">30 min</button>
@@ -489,6 +491,7 @@ function render() {
       <span class="dur">${fmt(x.duration)}</span>
     </button>`).join(''); }
   renderSleep(s);
+  setPartyButton(!!s.party);
   renderMini(s);
   renderProgress();
   karaoke.refresh();
@@ -501,6 +504,10 @@ function renderSleep(s) {
   b.textContent = on ? left : 'Minuterie';
   b.classList.toggle('on', on);
   b.setAttribute('aria-label', on ? `Minuterie : arrêt dans ${left}` : 'Minuterie');
+}
+function setPartyButton(on) {
+  $('#party').textContent = on ? 'Soirée en cours' : 'Soirée';
+  $('#party').classList.toggle('on', on);
 }
 function toggleSleepMenu(open) {
   $('#sleep-menu').hidden = !open;
@@ -803,7 +810,7 @@ function closeSheets() { if (sheets.length) history.go(-sheets.length); }
 window.addEventListener('popstate', e => {
   const depth = Math.min((e.state && e.state.sheet) || 0, sheets.length);
   if (depth === sheets.length) return;
-  sheets.length = depth;
+  sheets.splice(depth).forEach(page => page.onClose && page.onClose());
   showTopSheet();
 });
 $('#sheet-close').onclick = () => history.back();
@@ -1088,5 +1095,7 @@ function renderSound() {
   });
 }
 </script>
+<script src="party.js"></script>
+<script src="party-host.js"></script>
 </body>
 </html>

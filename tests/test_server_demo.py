@@ -178,6 +178,31 @@ class PartyOverHttpTest(unittest.TestCase):
         self.assertEqual(self.open("GET", f"/api/party/events?token={token}").status, 403)
         self.assertEqual(self.journal.getvalue(), "")
 
+    def test_the_invitation(self):
+        self.assertFalse(self.srv.current_state()["party"])
+        self.assertEqual(self.open("GET", "/api/party/invite").status, 409)
+        code = self.post("start", {"playlist_id": "6001"})["code"]
+        self.assertTrue(self.srv.current_state()["party"])
+        with mock.patch.object(self.srv.socket, "gethostname", return_value="pi"):
+            invite = json.loads(self.open("GET", "/api/party/invite").read())
+        # Ouverte ici par 127.0.0.1, qui ne mènerait les invités nulle part.
+        self.assertEqual((invite["code"], invite["url"]),
+                         (code, f"http://pi.local:{self.http.server_port}/soiree"))
+        self.assertTrue(invite["qr"].startswith("<svg "))
+
+    def test_the_guests_page(self):
+        page = self.open("GET", "/soiree?code=ABCDE")
+        self.assertEqual((page.status, page.getheader("Content-Type")), (200, "text/html; charset=utf-8"))
+        self.assertIn('id="join"', page.read().decode())
+
+    def test_a_quiet_stream_gives_signs_of_life(self):
+        """Sans eux, une page ne verrait pas que son Wi-Fi est coupé."""
+        self.srv.PARTY_HEARTBEAT = 0.01
+        events = self.open("GET", "/api/party/events")
+        self.assertEqual(events.readline(), b'data: {"active": false}\n')
+        events.readline()
+        self.assertEqual(events.readline(), b": en attente\n")
+
     def test_wrong_requests(self):
         self.post("danse", status=400)
         self.assertEqual(self.open("POST", "/api/party/join", ["x"]).status, 400)
