@@ -28,6 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 # Demo mode must run on machines that have neither the Pi's packages nor its sound chain.
 DEMO = os.environ.get("REMOTE_DEMO") == "1"
 if DEMO:
+    import demo_lyrics
     import demo_player
     import demo_sound as sound
 else:
@@ -35,6 +36,7 @@ else:
     import websocket
 
     import sound
+import lyrics
 import party
 import player_watch
 import plays
@@ -44,6 +46,7 @@ HOST = os.environ.get("REMOTE_HOST", "0.0.0.0")
 PORT = int(os.environ.get("REMOTE_PORT", "8090"))
 CDP_PORT = int(os.environ.get("CDP_PORT", "9222"))
 DATA_DIR = os.path.expanduser(os.environ.get("REMOTE_DATA_DIR") or "~/.local/share/deezer-remote")
+LYRICS = os.environ.get("REMOTE_LYRICS") != "0"
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 DEEZER_API = "https://api.deezer.com"
 
@@ -534,6 +537,7 @@ else:
 easyeffects = sound.EasyEffects()
 spectrum = sound.Spectrum(sound.dac_sink)
 sleep_timer = SleepTimer(lambda: control("pause"))
+lyrics_finder = demo_lyrics.DemoLyrics() if DEMO else lyrics.LyricsFinder(os.path.join(DATA_DIR, "lyrics"))
 
 
 def sound_command(body):
@@ -695,6 +699,27 @@ def playback_state():
     return state
 
 
+def current_track():
+    """The current track alone, or None: unlike playback_state, never looks a cover up online."""
+    try:
+        state = deezer_state()
+        if state:
+            track = state["track"]
+            return track and {**track, "duration": track.get("duration") or state["duration"]}
+    except (Unavailable, RuntimeError):
+        pass
+    m = mpris.state()
+    if not m["title"]:
+        return None
+    return {"id": None, **{k: m[k] for k in ("title", "artist", "album", "duration")}}
+
+
+def current_lyrics():
+    track = current_track()
+    found = lyrics_finder.find(track) if track and LYRICS else lyrics.NOTHING
+    return {"track_id": track and track["id"], **found}
+
+
 def make_watcher():
     """Background watcher of the Deezer player.
 
@@ -837,7 +862,7 @@ class Handler(BaseHTTPRequestHandler):
     def _guard(self, fn):
         try:
             self._send(HTTPStatus.OK, fn())
-        except Unavailable as exc:
+        except (Unavailable, lyrics.LyricsUnavailable) as exc:
             self._send(HTTPStatus.SERVICE_UNAVAILABLE, {"error": str(exc)})
         except party.PartyError as exc:
             self._send(exc.status, {"error": str(exc)})
@@ -852,6 +877,8 @@ class Handler(BaseHTTPRequestHandler):
         path = url.path
         if path == "/api/state":
             return self._guard(current_state)
+        if path == "/api/lyrics":
+            return self._guard(current_lyrics)
         if path == "/api/search":
             term = (q.get("q") or [""])[0].strip()
             return self._guard(lambda: search(term) if term else {"tracks": [], "albums": [], "artists": [], "playlists": []})

@@ -24,6 +24,8 @@ a remote control, over Wi-Fi.
 - **Play history**: every track played is recorded on the Pi, even when no phone has
   the page open (see [Recorded plays](#recorded-plays)). Nothing shows it in the
   interface yet.
+- **Lyrics**: the server finds the current track's lyrics, synchronised when they exist
+  (see [Lyrics](#lyrics)). Nothing shows them in the interface yet.
 - **Party mode**: guests propose tracks and vote, the best ranked one plays next (see
   [Party mode](#party-mode)). Only the server side exists so far.
 - Installable as an app on the home screen (PWA).
@@ -36,6 +38,7 @@ The interface is in French.
 phone ──HTTP :8090──▶ server.py ──DevTools :9222──▶ Chromium (deezer.com)
                           │
                           ├── D-Bus MPRIS (fallback when DevTools is unavailable)
+                          ├── HTTPS ──▶ LRCLIB (lyrics, kept on disk)
                           ├── GSettings + CLI ──▶ EasyEffects
                           └── pw-record (DAC monitor) ──▶ FFT ──▶ spectrum (SSE)
 ```
@@ -55,7 +58,10 @@ phone ──HTTP :8090──▶ server.py ──DevTools :9222──▶ Chromium
 - `plays.py`: works out from those readings what was really listened to, and
   records it in SQLite.
 - `party.py`: the party: guests, common queue, votes, and which track plays next.
-- `demo_player.py`, `demo_sound.py`: the simulated player of the demo mode (below).
+- `lyrics.py`: finds the current track's lyrics on LRCLIB and keeps them on disk;
+  `lrc.py` reads the LRC format (lines with their times).
+- `demo_player.py`, `demo_sound.py`, `demo_lyrics.py`: the simulated player of the
+  demo mode (below).
 - `static/`: the interface, plain HTML/JS with no dependencies.
 
 > Playback control relies on the internals of Deezer's web player, which are
@@ -113,8 +119,8 @@ Chromium.
 
 Optional environment variables: `REMOTE_HOST` (default `0.0.0.0`),
 `REMOTE_PORT` (default `8090`), `CDP_PORT` (default `9222`), `REMOTE_DATA_DIR`
-(default `~/.local/share/deezer-remote`, where plays and the party are
-kept).
+(default `~/.local/share/deezer-remote`, where plays, lyrics and the party are kept),
+`REMOTE_LYRICS` (`0` turns lyrics off, see [Lyrics](#lyrics)).
 
 `REMOTE_DEMO` and `REMOTE_DEMO_SPEED` are described below.
 
@@ -193,6 +199,30 @@ that guest proposed (`mine`) and voted for (`voted`), and ends with the party; t
 optional, for the host. Refusals come as `{"error": "…"}`, in French: 403 for a wrong code or
 token, 409 when the party's rules say no, 400 for an invalid request.
 
+## Lyrics
+
+`GET /api/lyrics` returns the lyrics of the current track:
+
+```json
+{"track_id": "123", "kind": "synced", "lines": [{"at": 12.3, "text": "…"}], "source": "lrclib"}
+```
+
+- `kind` is `synced`, `plain`, `instrumental` or `none` (no lyrics found). `at` is in
+  seconds, `null` for plain lyrics; a synced line with an empty text is a silence.
+- `track_id` is `null` when only MPRIS is available, as it does not give Deezer's ids.
+- Lyrics come from [LRCLIB](https://lrclib.net), a free public database. **The title,
+  artist, album and duration of the track are sent to it**, only when lyrics are asked for
+  and not already on disk. `REMOTE_LYRICS=0` turns lyrics off: nothing is sent, and `kind`
+  is always `none`.
+- Only the same artist, an equivalent title and a duration within 3 seconds are accepted:
+  no lyrics rather than those of another version. "(Remastered 2011)" or "feat." do not
+  matter; "(Live)" or "(Remix)" do.
+- Answers are kept in the `lyrics` folder of `REMOTE_DATA_DIR`, for good when lyrics were
+  found and for a week when there are none. Delete the folder to ask again.
+- When LRCLIB is down or takes more than 4 seconds, the answer is an error 503 with a
+  message in `error`. It is not kept, playback is not affected, and a slow search goes on
+  in the background for the next request.
+
 ## Demo mode
 
 To work on the interface without a Pi, Chromium or a Deezer account:
@@ -203,7 +233,8 @@ REMOTE_DEMO=1 python3 server.py
 
 A simulated player replaces Chromium and MPRIS. It knows about twenty invented
 tracks, with a few albums, artists and playlists; playback, queue, likes, search
-and the album and artist pages all work from them, with no Internet access. The
+and the album and artist pages all work from them, with no Internet access. Several
+tracks have invented lyrics, with every kind in the first playlist. The
 interface shows a "Démo" bar at the top of every page.
 
 Only Python's standard library is needed: none of the packages listed above.
