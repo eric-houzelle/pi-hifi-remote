@@ -15,7 +15,7 @@ def invite(host, port, code, hostname="localhost"):
 
 
 def page_url(host, port, hostname):
-    """L'adresse par laquelle l'hôte est venu marche aussi pour ses invités, sauf « localhost »."""
+    """L'adresse par laquelle l'hôte est venu marche aussi pour ses invités, sauf « localhost » ou 0.0.0.0."""
     asked = re.fullmatch(r"([\w.-]+|\[[0-9A-Fa-f:.]+\])(:\d+)?", host or "", re.ASCII)
     if not asked or _only_here(asked[1]):
         # Le nom qu'annonce Raspberry Pi OS sur le réseau local (Avahi).
@@ -29,6 +29,7 @@ def _only_here(name):
     if name == "localhost" or name.endswith(".localhost"):
         return True
     try:
-        return ipaddress.ip_address(name).is_loopback
+        address = ipaddress.ip_address(name)
+        return address.is_loopback or address.is_unspecified  # 0.0.0.0, que le serveur affiche au démarrage
     except ValueError:
         return False  # un nom

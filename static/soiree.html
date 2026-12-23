@@ -216,9 +216,10 @@ async function vote(id, value) {
 async function propose(row, track) {
   if (row.disabled) return;
   row.disabled = true;
+  const text = $('#q').value;
   try {
     await ask('/api/party/propose', {token: me.token, track_id: track.id});
-    clearSearch();
+    if ($('#q').value === text) clearSearch();  // sinon une autre recherche a commencé entre-temps
     toast(`Proposé : ${track.title}`);
   } catch (e) { refused(e); }
   finally { row.disabled = false; }

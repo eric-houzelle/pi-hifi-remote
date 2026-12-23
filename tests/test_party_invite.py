@@ -15,7 +15,7 @@ class InviteTest(unittest.TestCase):
             self.assertEqual(party_invite.page_url(host, 8090, "pi"), f"http://{host}/soiree")
 
     def test_an_address_only_the_pi_understands_is_replaced(self):
-        for host in ("localhost:8090", "127.0.0.1:8090", "[::1]:8090", "LOCALHOST:8090"):
+        for host in ("localhost:8090", "127.0.0.1:8090", "[::1]:8090", "LOCALHOST:8090", "0.0.0.0:8090", "[::]:8090"):
             self.assertEqual(party_invite.page_url(host, 8090, "pi"), "http://pi.local:8090/soiree")
         self.assertEqual(party_invite.page_url("localhost", 8090, "pi.maison"), "http://pi.maison/soiree")
 

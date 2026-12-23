@@ -19,7 +19,10 @@
     finally { node.disabled = false; }
   }
 
+  let opened = false;  // un double toucher empilerait deux fiches, dont une resterait vide
   function open() {
+    if (opened) return;
+    opened = true;
     const page = pushSheet();
     fillSheet(page, '<div id="party-host"></div>', 'Soirée');
     const root = $('#party-host');
@@ -45,7 +48,7 @@
         setPartyButton(view.active);
       },
     });
-    page.onClose = () => stream.stop();
+    page.onClose = () => { opened = false; stream.stop(); };
   }
 
   /* -- Choisir la playlist de fond et démarrer -- */

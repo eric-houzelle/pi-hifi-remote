@@ -170,7 +170,7 @@ code filled in, the current track, and the queue with its votes. From there the 
 track, skips to the next one, or ends the party (after a confirmation).
 
 The address is the one the host's own page was opened with. Opened on the Pi itself
-(`localhost`), it is replaced by the Pi's name on the local network, such as
+(`localhost` or `0.0.0.0`), it is replaced by the Pi's name on the local network, such as
 `raspberrypi.local`, which some Android phones do not understand: open the remote by its IP
 address when in doubt.
 
@@ -260,7 +260,7 @@ A simulated player replaces Chromium and MPRIS. It knows about twenty invented
 tracks, with a few albums, artists and playlists; playback, queue, likes, search
 and the album and artist pages all work from them, with no Internet access. Several
 tracks have invented lyrics, with every kind in the first playlist. The
-interface shows a "Démo" bar at the top of every page.
+remote shows a "Démo" bar at the top of every page.
 
 Only Python's standard library is needed: none of the packages listed above.
 There is no sound, so the *Son* page stays empty: the equalizer is reported as
