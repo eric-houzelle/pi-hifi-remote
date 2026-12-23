@@ -44,6 +44,7 @@ phone ──HTTP :8090──▶ server.py ──DevTools :9222──▶ Chromium
   from `pw-record`.
 - `sleep_timer.py`: the sleep timer, tested without Chromium or D-Bus by
   `python3 -m unittest discover -s tests`.
+- `demo_player.py`, `demo_sound.py`: the simulated player of the demo mode (below).
 - `static/`: the interface, plain HTML/JS with no dependencies.
 
 > Playback control relies on the internals of Deezer's web player, which are
@@ -102,6 +103,8 @@ Chromium.
 Optional environment variables: `REMOTE_HOST` (default `0.0.0.0`),
 `REMOTE_PORT` (default `8090`), `CDP_PORT` (default `9222`).
 
+`REMOTE_DEMO` and `REMOTE_DEMO_SPEED` are described below.
+
 ### Tip: turn off Wi-Fi power saving
 
 The Pi's Wi-Fi power saving delays packets and makes the spectrum stutter. To
@@ -110,6 +113,34 @@ turn it off on the connection in use:
 ```sh
 sudo nmcli connection modify "<connection-name>" 802-11-wireless.powersave 2
 ```
+
+## Demo mode
+
+To work on the interface without a Pi, Chromium or a Deezer account:
+
+```sh
+REMOTE_DEMO=1 python3 server.py
+```
+
+A simulated player replaces Chromium and MPRIS. It knows about twenty invented
+tracks, with a few albums, artists and playlists; playback, queue, likes, search
+and the album and artist pages all work from them, with no Internet access. The
+interface shows a "Démo" bar at the top of every page.
+
+Only Python's standard library is needed: none of the packages listed above.
+There is no sound, so the *Son* page stays empty: the equalizer is reported as
+stopped and the spectrum shows nothing, even on the Pi.
+
+`REMOTE_DEMO_SPEED` (default `1`) speeds up the player's time: at `20`, a
+3-minute track lasts 9 seconds.
+
+## Tests
+
+```sh
+python3 -m unittest discover -s tests
+```
+
+They need neither Chromium, D-Bus nor a network.
 
 ## Security
 

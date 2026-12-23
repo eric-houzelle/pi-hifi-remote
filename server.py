@@ -11,6 +11,8 @@ Sert une page pour téléphone et pilote le lecteur qui tourne déjà sur le Pi 
 Le son ne passe jamais par ce programme : il reste Deezer -> Chromium ->
 PipeWire (-> EasyEffects) -> DAC. Le module sound.py règle l'égaliseur
 EasyEffects et calcule le spectre de ce qui part vers le DAC.
+
+Avec REMOTE_DEMO=1, un lecteur simulé (demo_player.py) remplace Chromium et MPRIS.
 """
 import hashlib
 import json
@@ -23,10 +25,16 @@ from concurrent.futures import ThreadPoolExecutor
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import dbus
-import websocket
+# Demo mode must run on machines that have neither the Pi's packages nor its sound chain.
+DEMO = os.environ.get("REMOTE_DEMO") == "1"
+if DEMO:
+    import demo_player
+    import demo_sound as sound
+else:
+    import dbus
+    import websocket
 
-import sound
+    import sound
 from sleep_timer import SleepTimer
 
 HOST = os.environ.get("REMOTE_HOST", "0.0.0.0")
@@ -342,8 +350,9 @@ class Chromium:
                 pass
         self.ws = None
 
-    def call(self, js_call, timeout=15):
-        """Evaluate `window.__remote.<js_call>` in the Deezer page and return its value."""
+    def call(self, name, *args, timeout=15):
+        """Call `window.__remote.<name>(*args)` in the Deezer page and return its value."""
+        js_call = f"{name}({', '.join(json.dumps(a) for a in args)})"
         # The page keeps what was injected until it reloads: re-inject when this
         # server's version of PAGE_JS differs from the one already there.
         expr = (f"(async () => {{ if (window.__remoteVersion !== '{PAGE_JS_VERSION}') {{ {PAGE_JS}; "
@@ -479,8 +488,13 @@ def artist(artist_id):
 # --------------------------------------------------------------------------
 # HTTP
 # --------------------------------------------------------------------------
-mpris = Mpris()
-chromium = Chromium(CDP_PORT)
+if DEMO:
+    chromium = demo_player.DemoPlayer(demo_player.parse_speed(os.environ.get("REMOTE_DEMO_SPEED") or "1"))
+    mpris = demo_player.DemoMpris(chromium)
+    search, album, artist = chromium.search, chromium.album, chromium.artist
+else:
+    mpris = Mpris()
+    chromium = Chromium(CDP_PORT)
 easyeffects = sound.EasyEffects()
 spectrum = sound.Spectrum(sound.dac_sink)
 sleep_timer = SleepTimer(lambda: control("pause"))
@@ -595,6 +609,8 @@ def current_state():
     state["eq"] = sound_summary()
     state["sleep"] = sleep_timer.remaining()
     state["ui"] = ui_version()
+    if DEMO:
+        state["demo"] = {"speed": chromium.speed}
     return state
 
 
@@ -608,7 +624,7 @@ def playback_state():
     state = {"mode": "off", "status": "Stopped", "position": 0, "duration": 0, "track": None,
              "liked": None, "quality": None, "upnext": [], "flow": False, "message": None}
     try:
-        c = chromium.call("state()")
+        c = chromium.call("state")
         if c and c.get("ready"):
             track = c.get("track")
             state.update(
@@ -644,11 +660,11 @@ def control(action, value=None):
         sleep_timer.set(value)
         return True
     if action == "jump":
-        return chromium.call(f"jump({int(value)})")
+        return chromium.call("jump", int(value))
     try:
         if action == "seek":
-            return chromium.call(f"seek({float(value)})")
-        return chromium.call(f"control({json.dumps(action)})")
+            return chromium.call("seek", float(value))
+        return chromium.call("control", action)
     except Unavailable:
         pass
     mpris.command(action, value)
@@ -663,14 +679,12 @@ def play(body):
         # A track is played inside its album, from that track on, like a record.
         album_id = body.get("album_id")
         if album_id:
-            return chromium.call(f"playIn('album', {json.dumps(str(album_id))}, {json.dumps(str(item_id))}, false)",
-                                 timeout=30)
-        return chromium.call(f"play('track', {json.dumps(str(item_id))}, null, false)")
+            return chromium.call("playIn", "album", str(album_id), str(item_id), False, timeout=30)
+        return chromium.call("play", "track", str(item_id), None, False)
     if kind in ("album", "playlist", "loved"):
         track_id = body.get("track_id")
-        return chromium.call(f"playIn({json.dumps(kind)}, {json.dumps(str(item_id or ''))}, "
-                             f"{json.dumps(str(track_id) if track_id else None)}, "
-                             f"{json.dumps(bool(body.get('shuffle')))})", timeout=30)
+        return chromium.call("playIn", kind, str(item_id or ""), str(track_id) if track_id else None,
+                             bool(body.get("shuffle")), timeout=30)
     mapping = {
         "artist_top": ("artist", False),
         "artist_mix": ("artist", True),
@@ -680,15 +694,14 @@ def play(body):
     if kind not in mapping:
         raise ValueError(f"type inconnu : {kind}")
     dz_type, radio = mapping[kind]
-    return chromium.call(f"play({json.dumps(dz_type)}, {json.dumps(str(item_id or ''))}, "
-                         f"{json.dumps(index)}, {json.dumps(radio)})")
+    return chromium.call("play", dz_type, str(item_id or ""), index, radio)
 
 
 def library(refresh=False):
     with _library_lock:
         if not refresh and _library["data"] and time.monotonic() - _library["at"] < 300:
             return _library["data"]
-    data = chromium.call("library()", timeout=30)
+    data = chromium.call("library", timeout=30)
     with _library_lock:
         _library.update(at=time.monotonic(), data=data)
     return data
@@ -740,7 +753,7 @@ class Handler(BaseHTTPRequestHandler):
             pid = path.rsplit("/", 1)[1]
             if not (pid.isdigit() or pid == "loved"):
                 return self._send(HTTPStatus.BAD_REQUEST, {"error": "playlist inconnue"})
-            return self._guard(lambda: chromium.call(f"playlist({json.dumps(pid)})", timeout=30))
+            return self._guard(lambda: chromium.call("playlist", pid, timeout=30))
         if path == "/api/library":
             return self._guard(lambda: library(refresh="refresh" in q))
         if path == "/api/cover":
@@ -763,7 +776,7 @@ class Handler(BaseHTTPRequestHandler):
             value = body.get("index") if action == "jump" else body.get("value")
             return self._guard(lambda: control(action, value))
         if path == "/api/like":
-            return self._guard(lambda: chromium.call("toggleLike()"))
+            return self._guard(lambda: chromium.call("toggleLike"))
         if path == "/api/play":
             return self._guard(lambda: play(body))
         if path == "/api/sound":
@@ -821,7 +834,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     server.daemon_threads = True
-    print(f"Télécommande Deezer sur http://{HOST}:{PORT}", flush=True)
+    print(f"Télécommande Deezer sur http://{HOST}:{PORT}{' (démonstration)' if DEMO else ''}", flush=True)
     server.serve_forever()
 
 
