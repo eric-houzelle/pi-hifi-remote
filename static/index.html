@@ -8,6 +8,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <title>Hi-Fi</title>
 <link rel="stylesheet" href="party.css">
+<link rel="stylesheet" href="karaoke.css">
 <style>
   :root {
     --bg: #101014;
@@ -269,6 +270,7 @@
       <button id="next" aria-label="Suivant"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
     </div>
     <div class="sleep">
+      <button class="chip" id="karaoke-open" aria-haspopup="dialog">Paroles</button>
       <button class="chip" id="sleep" aria-expanded="false" aria-controls="sleep-menu">Minuterie</button>
       <button class="chip" id="party">Soirée</button>
       <div class="chips" id="sleep-menu" role="group" aria-label="Arrêter la lecture dans" hidden>
@@ -342,8 +344,26 @@
   <button data-view="sound"><svg viewBox="0 0 24 24" stroke-width="1.8"><path d="M4 20v-6M4 10V4M12 20v-9M12 7V4M20 20v-4M20 12V4M2 14h4M10 7h4M18 16h4"/></svg>Son</button>
   <button data-view="plays"><svg viewBox="0 0 24 24" stroke-width="1.8"><path d="M4.5 8.5A8.5 8.5 0 1 1 3.5 13M4 4v4.5h4.5M12 7.5V12l3 2"/></svg>Écoutes</button>
 </nav>
+
+<div class="karaoke" id="karaoke" role="dialog" aria-modal="true" aria-label="Paroles" data-kind="message" hidden>
+  <div class="karaoke-head">
+    <button class="karaoke-close" id="karaoke-close" aria-label="Fermer les paroles"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+    <div class="text"><div class="t ellipsis" id="karaoke-title"></div><div class="s ellipsis" id="karaoke-artist"></div></div>
+  </div>
+  <div class="karaoke-body">
+    <div id="karaoke-lines"></div>
+    <button class="btn karaoke-resume" id="karaoke-resume" hidden>Reprendre</button>
+  </div>
+  <div class="karaoke-foot" role="group" aria-label="Décalage des paroles">
+    <button class="chip" id="karaoke-later">Retarder</button>
+    <output id="karaoke-offset">0 s</output>
+    <button class="chip" id="karaoke-sooner">Avancer</button>
+  </div>
+</div>
 <div id="toast"></div>
 
+<script src="karaoke.js"></script>
+<script src="karaoke-view.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 // Compare au dernier HTML écrit (pas à el.innerHTML, que le navigateur re-sérialise autrement).
@@ -391,11 +411,7 @@ document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => {
 let state = null, stateAt = 0, seeking = false, lastCover = null, lastUpKey = null;
 let sheets = [];  // fiches ouvertes les unes sur les autres ; la dernière est affichée
 
-function position() {
-  if (!state) return 0;
-  const p = state.position + (state.status === 'Playing' ? (Date.now() - stateAt) / 1000 * (state.demo ? state.demo.speed : 1) : 0);
-  return Math.min(p, state.duration || p);
-}
+const position = () => Karaoke.positionAt(state, stateAt, Date.now());
 
 function renderProgress() {
   if (!state || seeking) return;
@@ -478,6 +494,7 @@ function render() {
   setPartyButton(!!s.party);
   renderMini(s);
   renderProgress();
+  karaoke.refresh();
 }
 
 /* Minuterie d'arrêt : le bouton affiche le temps restant, arrondi à la minute supérieure */
@@ -497,22 +514,41 @@ function toggleSleepMenu(open) {
   $('#sleep').setAttribute('aria-expanded', open);
 }
 
+const karaoke = createKaraokeView({track: () => state && state.track, position, seek: seekTo, api, esc});
+
+// Pause et saut s'affichent sans attendre le lecteur. Une lecture de l'état partie avant qu'il
+// ait répondu décrit encore l'instant d'avant : elle est ignorée, sinon l'affichage reviendrait en arrière.
+let predicted = 0, settledAt = 0;
+async function predict(change, body) {
+  if (state) { Object.assign(state, change); stateAt = Date.now(); render(); }
+  predicted++;
+  try { await act('/api/control', body); }
+  finally { predicted--; settledAt = Date.now(); }
+}
+function seekTo(v) { return predict({position: v}, {action: 'seek', value: v}); }
+
 let polling = false;
 async function poll() {
   if (polling) return; polling = true;
-  try { state = await api('/api/state'); stateAt = Date.now(); render(); checkUpdate(state.ui); }
+  const sent = Date.now();
+  try {
+    const read = await api('/api/state');
+    if (predicted || sent < settledAt) return;
+    state = read; stateAt = Karaoke.readAt(sent, Date.now(), read.age);
+    render(); checkUpdate(state.ui);
+  }
   catch (e) { /* réseau coupé : on réessaie au prochain tour */ }
   finally { polling = false; }
 }
 
 // Nouvelle version de l'interface installée sur le Pi : la page se recharge d'elle-même,
-// mais seulement quand rien n'est en cours (ni fiche ouverte, ni saisie, ni curseur tenu).
+// mais seulement quand rien n'est en cours (ni fiche ou paroles ouvertes, ni saisie, ni curseur tenu).
 let uiVersion = null;
 function checkUpdate(v) {
   if (!v) return;
   if (uiVersion === null) { uiVersion = v; return; }
   if (v === uiVersion) return;
-  const busy = sheets.length || seeking || dragging || (document.activeElement && document.activeElement.matches('input'));
+  const busy = sheets.length || karaoke.isOpen() || seeking || dragging || (document.activeElement && document.activeElement.matches('input'));
   if (!busy) location.reload();
 }
 setInterval(() => { if (!document.hidden) poll(); }, 1500);
@@ -521,8 +557,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
 poll();
 
 function togglePlay() {
-  if (state) { state.position = position(); state.status = state.status === 'Playing' ? 'Paused' : 'Playing'; stateAt = Date.now(); render(); }
-  act('/api/control', {action: 'toggle'});
+  predict(state && {position: position(), status: state.status === 'Playing' ? 'Paused' : 'Playing'}, {action: 'toggle'});
 }
 $('#toggle').onclick = togglePlay;
 $('#mini-toggle').onclick = togglePlay;
@@ -542,9 +577,7 @@ seek.addEventListener('input', () => {
   $('#remaining').textContent = '-' + fmt(d - seek.value);
 });
 seek.addEventListener('change', async () => {
-  const v = Number(seek.value);
-  if (state) { state.position = v; stateAt = Date.now(); }
-  await act('/api/control', {action: 'seek', value: v});
+  await seekTo(Number(seek.value));
   seeking = false;
 });
 $('#sleep').onclick = () => toggleSleepMenu($('#sleep-menu').hidden);
