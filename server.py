@@ -27,6 +27,7 @@ import dbus
 import websocket
 
 import sound
+from sleep_timer import SleepTimer
 
 HOST = os.environ.get("REMOTE_HOST", "0.0.0.0")
 PORT = int(os.environ.get("REMOTE_PORT", "8090"))
@@ -482,6 +483,7 @@ mpris = Mpris()
 chromium = Chromium(CDP_PORT)
 easyeffects = sound.EasyEffects()
 spectrum = sound.Spectrum(sound.dac_sink)
+sleep_timer = SleepTimer(lambda: control("pause"))
 
 
 def sound_command(body):
@@ -591,6 +593,7 @@ def current_state():
     state["source"] = source_format(state["track"], state["quality"]) if state["mode"] == "full" else None
     state["dac"] = sound.dac_format()
     state["eq"] = sound_summary()
+    state["sleep"] = sleep_timer.remaining()
     state["ui"] = ui_version()
     return state
 
@@ -637,6 +640,9 @@ def control(action, value=None):
     Chromium accepts MPRIS SetPosition but Deezer ignores it, so seeking only
     works through the Deezer player; MPRIS remains a fallback for the rest.
     """
+    if action == "sleep":
+        sleep_timer.set(value)
+        return True
     if action == "jump":
         return chromium.call(f"jump({int(value)})")
     try:
