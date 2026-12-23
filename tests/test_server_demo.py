@@ -7,8 +7,10 @@ import os
 import re
 import sys
 import tempfile
+import threading
 import types
 import unittest
+from http.client import HTTPConnection
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -78,6 +80,88 @@ class DemoServerTest(unittest.TestCase):
             self.assertEqual(os.listdir(folder), ["demo.db"])
             srv.watcher.poll()
             self.assertEqual(srv.watcher.last.track["id"], srv.current_state()["track"]["id"])
+
+
+class PartyOverHttpTest(unittest.TestCase):
+    """Les routes de la soirée, sur un vrai serveur local ; rien d'autre ne tourne."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.srv = load_server({"REMOTE_DEMO": "1", "REMOTE_DATA_DIR": folder.name})
+        self.srv.start_party()
+        self.http = self.srv.ThreadingHTTPServer(("127.0.0.1", 0), self.srv.Handler)
+        self.http.daemon_threads = True
+        threading.Thread(target=self.http.serve_forever, args=(0.01,), daemon=True).start()
+        self.addCleanup(self.http.server_close)
+        self.addCleanup(self.http.shutdown)
+        self.journal = io.StringIO()
+        redirect = contextlib.redirect_stderr(self.journal)
+        redirect.__enter__()
+        self.addCleanup(redirect.__exit__, None, None, None)
+
+    def open(self, method, path, body=None):
+        connection = HTTPConnection(*self.http.server_address, timeout=5)
+        self.addCleanup(connection.close)
+        connection.request(method, path, None if body is None else json.dumps(body))
+        return connection.getresponse()
+
+    def post(self, action, body=None, status=200):
+        answer = self.open("POST", f"/api/party/{action}", body or {})
+        content = json.loads(answer.read())
+        self.assertEqual(answer.status, status, content)
+        return content
+
+    def test_a_whole_party(self):
+        code = self.post("start", {"playlist_id": "6001"})["code"]
+        self.post("start", {"playlist_id": "6001"}, status=409)
+        self.assertEqual(json.loads(self.open("GET", "/api/party").read())["code"], code)
+        self.assertEqual(self.post("join", {"code": "non", "name": "Léa"}, status=403)["error"],
+                         "Ce code n'est pas le bon")
+        self.post("join", {"code": code, "name": "x" * 21}, status=400)
+        token = self.post("join", {"code": code, "name": "Léa"})["token"]
+
+        events = self.open("GET", f"/api/party/events?token={token}")
+        self.assertEqual(events.getheader("Content-Type"), "text/event-stream")
+
+        def event():
+            data = events.readline().decode()
+            self.assertEqual(events.readline(), b"\n")
+            return json.loads(data.removeprefix("data: "))
+        self.assertEqual(event()["queue"], [])
+        entry = self.post("propose", {"token": token, "track_id": "7001"})["queue"][0]
+        self.assertEqual((entry["track"]["title"], entry["by"], entry["voted"]), ("La Digue", "Léa", True))
+        self.assertEqual(event()["queue"], [entry])
+        self.post("vote", {"token": token, "id": entry["id"], "value": False})
+        self.assertEqual(event()["queue"][0]["votes"], 0)
+
+        self.srv.control("next")  # le bouton de la télécommande suit aussi la file commune
+        self.assertEqual(self.srv.current_state()["track"]["id"], "7001")
+        self.assertEqual(event()["current"]["by"], "Léa")
+        self.post("propose", {"token": token, "track_id": "7001"}, status=409)
+        self.post("propose", {"token": token, "track_id": "7003"})
+        event()
+        self.assertEqual(self.post("remove", {"id": event_id(self.srv)})["queue"], [])
+        event()
+        self.post("next")
+        event()
+        self.assertEqual(self.post("stop"), {"active": False})
+        self.assertEqual(event(), {"active": False})
+        self.assertEqual(events.read(), b"")  # le flux d'un invité finit avec la soirée
+
+        self.post("propose", {"token": token, "track_id": "7003"}, status=403)
+        self.assertEqual(self.open("GET", f"/api/party/events?token={token}").status, 403)
+        self.assertEqual(self.journal.getvalue(), "")
+
+    def test_wrong_requests(self):
+        self.post("danse", status=400)
+        self.assertEqual(self.open("POST", "/api/party/join", ["x"]).status, 400)
+        self.post("start", {"playlist_id": 3.5}, status=400)
+        self.post("next", status=409)
+
+
+def event_id(server):
+    return server.soiree.view()["queue"][0]["id"]
 
 
 class RealServerTest(unittest.TestCase):
