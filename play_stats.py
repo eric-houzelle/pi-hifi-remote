@@ -13,9 +13,10 @@ TOP = 10  # morceaux, artistes et albums au plus par classement
 # En dixièmes de seconde, la précision de la base : des sommes de flottants départageraient
 # au hasard des temps égaux.
 TENTHS = "CAST(ROUND(listened * 10) AS INTEGER)"
-# Sans identifiant Deezer, le nom en tient lieu ; « ~ » évite de le prendre pour un identifiant.
-ARTIST = "CASE artist_id WHEN '' THEN '~' || artist ELSE artist_id END"
-ALBUM = "CASE album_id WHEN '' THEN '~' || album ELSE album_id END"
+# Sans identifiant Deezer (« 0 » pour un MP3 personnel), le nom en tient lieu ; « ~ » évite de
+# le prendre pour un identifiant.
+ARTIST = "CASE WHEN artist_id IN ('', '0') THEN '~' || artist ELSE artist_id END"
+ALBUM = "CASE WHEN album_id IN ('', '0') THEN '~' || album ELSE album_id END"
 
 
 def _next_month(day):

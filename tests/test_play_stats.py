@@ -170,6 +170,18 @@ class PlayStatsTest(unittest.TestCase):
         self.assertEqual([(a["id"], a["title"]) for a in s["albums"]], [("", "Album ")])
         self.assertEqual(s["count"], 2)
 
+    def test_personal_files_share_the_id_0_but_not_their_ranking(self):
+        for track, name, listened in (("-1", "Un", 60), ("-2", "Deux", 70), ("-3", "Un", 80)):
+            t = {"id": track, "title": track, "duration": 200, "artist": name, "artist_id": "0",
+                 "album": f"Album {name}", "album_id": "0"}
+            self.store.save(plays.Play(t, listened, True, 0, started_at=utc("2026-12-21 10:00"),
+                                       listened=listened), 0)
+        s = self.stats.read("week")
+        self.assertEqual([(a["name"], a["listened"], a["count"]) for a in s["artists"]],
+                         [("Un", 140, 2), ("Deux", 70, 1)])
+        self.assertEqual([(a["title"], a["listened"], a["count"]) for a in s["albums"]],
+                         [("Album Un", 140, 2), ("Album Deux", 70, 1)])
+
     def test_nothing_heard(self):
         for period, size in (("week", 7), ("month", 31), ("year", 12), ("all", 1)):
             s = self.stats.read(period)
