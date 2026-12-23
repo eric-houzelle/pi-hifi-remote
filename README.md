@@ -21,9 +21,9 @@ a remote control, over Wi-Fi.
 - **Sound** (*Son*): live spectrum (48 bands, 25 Hz – 20 kHz) and EasyEffects'
   10-band equalizer: enable or bypass, switch presets, preamp, band gains, reset
   to flat, save a preset.
-- **Play history**: every track played is recorded on the Pi, even when no phone has
-  the page open (see [Recorded plays](#recorded-plays)). Nothing shows it in the
-  interface yet.
+- **Play history** (*Écoutes*): the tracks played, grouped by day, at the phone's local
+  time. Tap one to play it again, or remove it from the history. They are recorded on
+  the Pi even when no phone has the page open (see [Recorded plays](#recorded-plays)).
 - **Lyrics**: the server finds the current track's lyrics, synchronised when they exist
   (see [Lyrics](#lyrics)). Nothing shows them in the interface yet.
 - **Party mode**: guests propose tracks and vote, the best ranked one plays next (see
@@ -55,8 +55,8 @@ phone ──HTTP :8090──▶ server.py ──DevTools :9222──▶ Chromium
 - `player_watch.py`: reads the player's state every 2 seconds in the background and
   tells its subscribers when the track or the playback status changes. It reads once more
   right after the expected end of a track.
-- `plays.py`: works out from those readings what was really listened to, and
-  records it in SQLite.
+- `plays.py`: works out from those readings what was really listened to, records it in
+  SQLite and reads the history back page by page.
 - `party.py`: the party: guests, common queue, votes, and which track plays next.
 - `lyrics.py`: finds the current track's lyrics on LRCLIB and keeps them on disk;
   `lrc.py` reads the LRC format (lines with their times).
@@ -150,6 +150,16 @@ seconds.
 - If Chromium is missing or the database cannot be used, the remote keeps working and
   the error goes to the log (`journalctl --user -u deezer-remote`). An unreadable
   database is never overwritten: move it away and a new one is created.
+
+The *Écoutes* tab reads and edits this history through two requests:
+
+- `GET /api/plays?before=<id>&limit=50` returns `{"plays": [...], "more": true}`, latest
+  first. `before` is the id of the last play already received, left out for the first
+  page; `limit` is 50 by default, 200 at most; `more` tells whether older plays remain.
+- `DELETE /api/plays/<id>` removes one play for good. Removing the play in progress works
+  too: the rest of that play is not recorded. The id of the latest play can be given again
+  once it is removed: add `?started_at=<its started_at>` to remove that very play or
+  nothing (404).
 
 The schema version is in `PRAGMA user_version`. In demo mode, plays go to `demo.db`
 instead, so invented tracks never mix with yours.

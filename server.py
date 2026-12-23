@@ -17,6 +17,8 @@ Avec REMOTE_DEMO=1, un lecteur simulé (demo_player.py) remplace Chromium et MPR
 import hashlib
 import json
 import os
+import re
+import sqlite3
 import threading
 import time
 import urllib.parse
@@ -62,6 +64,10 @@ STATIC_TYPES = {
 
 class Unavailable(Exception):
     """The player (or one of its control channels) cannot be reached."""
+
+
+class NotFound(Exception):
+    """What the request names does not exist (any more)."""
 
 
 # --------------------------------------------------------------------------
@@ -736,6 +742,10 @@ def make_watcher():
 watcher = make_watcher()
 
 
+# The demo's invented tracks get their own file.
+play_store = plays.PlayStore(os.path.join(DATA_DIR, "demo.db" if DEMO else "plays.db"))
+
+
 soiree = party.Party(
     launch=lambda track_id, playlist_id, after: chromium.call("playParty", track_id, playlist_id, after, timeout=30),
     lookup=lambda track_id: track_info(track_id),
@@ -774,10 +784,34 @@ def party_command(action, body):
 
 
 def start_recording():
-    """Record plays in the background; the demo's invented tracks get their own file."""
-    store = plays.PlayStore(os.path.join(DATA_DIR, "demo.db" if DEMO else "plays.db"))
-    watcher.follow(plays.PlayRecorder(store).observe)
+    """Record plays in the background."""
+    watcher.follow(plays.PlayRecorder(play_store).observe)
     watcher.start()
+
+
+def whole_number(text):
+    if not re.fullmatch(r"[0-9]{1,18}", text):  # 18 digits always fit an SQLite integer
+        raise ValueError(f"nombre entier attendu : {text or 'rien'}")
+    return int(text)
+
+
+def plays_page(before=None, limit="50"):
+    before, limit = before and whole_number(before), whole_number(limit)
+    try:
+        return play_store.page(before, limit)
+    except (sqlite3.Error, OSError, RuntimeError) as exc:
+        raise RuntimeError(f"Historique illisible : {exc}") from exc
+
+
+def remove_play(play_id, started_at=None):
+    play_id = whole_number(play_id)
+    try:
+        removed = play_store.remove(play_id, started_at)
+    except (sqlite3.Error, OSError, RuntimeError) as exc:
+        raise RuntimeError(f"Historique inutilisable : {exc}") from exc
+    if not removed:
+        raise NotFound("Cette écoute n'est plus dans l'historique")
+    return True
 
 
 def control(action, value=None):
@@ -864,6 +898,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(HTTPStatus.OK, fn())
         except (Unavailable, lyrics.LyricsUnavailable) as exc:
             self._send(HTTPStatus.SERVICE_UNAVAILABLE, {"error": str(exc)})
+        except NotFound as exc:
+            self._send(HTTPStatus.NOT_FOUND, {"error": str(exc)})
         except party.PartyError as exc:
             self._send(exc.status, {"error": str(exc)})
         except (ValueError, KeyError, sound.SoundError) as exc:
@@ -893,6 +929,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._guard(lambda: chromium.call("playlist", pid, timeout=30))
         if path == "/api/library":
             return self._guard(lambda: library(refresh="refresh" in q))
+        if path == "/api/plays":
+            return self._guard(lambda: plays_page(**{k: q[k][0] for k in ("before", "limit") if k in q}))
         if path == "/api/cover":
             return self._cover()
         if path == "/api/sound":
@@ -924,6 +962,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._guard(lambda: sound_command(body))
         if path.startswith("/api/party/"):
             return self._guard(lambda: party_command(path.rsplit("/", 1)[1], body))
+        return self._send(HTTPStatus.NOT_FOUND, {"error": "introuvable"})
+
+    def do_DELETE(self):
+        url = urllib.parse.urlparse(self.path)
+        path, q = url.path, urllib.parse.parse_qs(url.query)
+        if path.startswith("/api/plays/"):
+            return self._guard(lambda: remove_play(path.rsplit("/", 1)[1], (q.get("started_at") or [None])[0]))
         return self._send(HTTPStatus.NOT_FOUND, {"error": "introuvable"})
 
     def _party_events(self, token):

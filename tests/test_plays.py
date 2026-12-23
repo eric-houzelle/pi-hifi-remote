@@ -181,6 +181,51 @@ class PlaysTest(unittest.TestCase):
         self.assertGreaterEqual(self.heard()[0], 30)
         self.assertLessEqual(self.heard()[0], 40)
 
+    # -- Historique ---------------------------------------------------------
+    def test_pages_from_the_latest_to_the_oldest(self):
+        first, second, third = self.use(60, 60, 60)
+        self.listen(200)
+        store = self.recorder.store
+        page = store.page(limit=2)
+        self.assertEqual([p["track_id"] for p in page["plays"]], [third, second])
+        self.assertTrue(page["more"])
+        rest = store.page(before=page["plays"][-1]["id"], limit=2)
+        self.assertEqual([p["track_id"] for p in rest["plays"]], [first])
+        self.assertFalse(rest["more"])
+        self.assertFalse(store.page(limit=3)["more"])  # une page juste pleine
+        self.assertEqual(store.page(before=rest["plays"][0]["id"]), {"plays": [], "more": False})
+
+    def test_a_page_goes_on_from_a_removed_play(self):
+        first, _, _ = self.use(60, 60, 60)
+        self.listen(200)
+        store = self.recorder.store
+        middle = store.page()["plays"][1]["id"]
+        self.assertTrue(store.remove(middle))
+        self.assertFalse(store.remove(middle))
+        self.assertEqual([p["track_id"] for p in store.page(before=middle)["plays"]], [first])
+
+    def test_what_a_page_says_of_a_play(self):
+        track = self.player.call("state")["track"]
+        self.listen(40)
+        play, = self.recorder.store.page()["plays"]
+        kept = ("title", "artist", "album", "artist_id", "album_id", "cover", "duration")
+        self.assertEqual(play, {"id": 1, "track_id": track["id"], "started_at": "2023-11-14T22:13:20Z",
+                                "listened": 30, **{k: track[k] for k in kept}})
+
+    def test_the_play_in_progress_does_not_come_back_once_removed(self):
+        first, second = self.use(200, 200)
+        self.listen(40)
+        self.assertTrue(self.recorder.store.remove(1))
+        self.listen(60)
+        self.assertEqual(self.rows(), [])
+        self.start_server()
+        self.listen(60)
+        self.assertEqual(self.rows(), [])
+        self.listen(80)  # le morceau suivant compte normalement
+        self.player.call("control", "pause")
+        self.listen(2)
+        self.assertEqual(self.rows(), [(second, 40)])
+
     # -- Pannes -------------------------------------------------------------
     def test_brutal_stop_loses_at_most_30_seconds(self):
         self.use(3000)
