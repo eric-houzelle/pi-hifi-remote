@@ -214,6 +214,19 @@ class PlaysTest(unittest.TestCase):
         self.listen(2)
         self.assertEqual(self.heard(), [70])
 
+    def test_resumed_during_a_restart_after_a_long_pause(self):
+        track_id, = self.use(200)
+        self.listen(40)
+        self.player.call("control", "pause")
+        self.listen(600)
+        self.player.call("control", "play")  # le serveur est arrêté à ce moment
+        self.now += 5
+        self.start_server()
+        self.listen(35)
+        self.player.call("control", "pause")
+        self.listen(2)
+        self.assertEqual(self.rows(), [(track_id, 80)])
+
     def test_restart_then_the_same_track_another_day(self):
         track_id, = self.use(200)
         self.listen(40)
@@ -268,6 +281,14 @@ class PlaysTest(unittest.TestCase):
         os.remove(self.path)  # réparée : l'écoute en cours n'est pas perdue
         self.listen(20)
         self.assertGreaterEqual(self.heard()[0], 60)
+
+    def test_database_moved_away_during_a_play(self):
+        self.listen(40)
+        os.rename(self.path, self.path + ".old")
+        self.listen(40)
+        self.player.call("control", "pause")
+        self.listen(2)
+        self.assertEqual(self.heard(), [80])
 
     def test_folder_that_cannot_be_created(self):
         self.path = os.path.join(__file__, "test.db")

@@ -79,8 +79,9 @@ class Play:
         elapsed, moved = seen.at - self.at, seen.position - self.position
         if moved < -JITTER:  # retour en arrière : un nouveau départ s'il a pu partir du début
             return seen.position > elapsed + JITTER
-        # Après une longue absence, il a pu finir puis être relancé, sauf s'il n'a pas bougé.
-        return moved <= JITTER or elapsed < self.left + seen.position
+        # Après une longue absence, il a pu finir puis être relancé, sauf s'il n'a pas bougé
+        # ou s'il était en pause : la durée de la pause ne dit rien, il a seulement repris.
+        return moved <= JITTER or not self.playing or elapsed < self.left + seen.position
 
     def heard_until(self, seen):
         """Temps écouté entre la dernière observation et celle-ci, qui continue l'écoute."""
@@ -136,9 +137,10 @@ class PlayStore:
         """Écrit l'écoute en cours, et sa ligne dans `plays` si elle compte."""
         t, listened, row = play.track, round(play.listened, 1), play.row
         with self._open() as db:
-            if row is not None:
-                db.execute("UPDATE plays SET listened = ? WHERE id = ?", (listened, row))
-            elif play.counts:
+            if row is not None and not db.execute("UPDATE plays SET listened = ? WHERE id = ?",
+                                                  (listened, row)).rowcount:
+                row = None  # la base a été remplacée pendant l'écoute
+            if row is None and play.counts:
                 started = datetime.fromtimestamp(play.started_at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                 row = db.execute(
                     "INSERT INTO plays (track_id, title, artist, album, artist_id, album_id, cover,"
