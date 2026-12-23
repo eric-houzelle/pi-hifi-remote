@@ -123,7 +123,6 @@ function createKaraokeView(player) {
   const byHand = () => { if (lines.length && following) follow(false); };
   scroller.addEventListener('touchmove', byHand, {passive: true});
   scroller.addEventListener('wheel', byHand, {passive: true});
-  scroller.addEventListener('mousedown', e => { if (e.target === scroller && e.offsetX >= scroller.clientWidth) byHand(); });
   scroller.addEventListener('keydown', e => {
     if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'Tab'].includes(e.key)) byHand();
   });
