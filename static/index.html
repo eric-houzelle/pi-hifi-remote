@@ -725,7 +725,10 @@ $('#plays').onclick = e => {
 // Un nouveau morceau arrive en tête : seulement si on la regarde, pour ne pas décaler la lecture.
 function followPlays() {
   const view = $('#view-plays');
-  if (!document.hidden && view.classList.contains('active') && view.scrollTop < 100) playsTurn(refreshPlays);
+  if (document.hidden || !view.classList.contains('active')) return;
+  if (view.scrollTop < 100) playsTurn(refreshPlays);
+  // Plus bas, seuls les titres des jours suivent : « Aujourd'hui » ne l'est plus après minuit.
+  else if (plays && new Date().toDateString() !== playsDay) playsTurn(() => drawPlays());
 }
 setInterval(followPlays, 30000);
 document.addEventListener('visibilitychange', followPlays);
