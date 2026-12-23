@@ -165,6 +165,11 @@ class PartyOverHttpTest(unittest.TestCase):
                          (code, f"http://pi.local:{self.http.server_port}/soiree"))
         self.assertTrue(invite["qr"].startswith("<svg "))
 
+    def test_the_guests_page(self):
+        page = self.open("GET", "/soiree?code=ABCDE")
+        self.assertEqual((page.status, page.getheader("Content-Type")), (200, "text/html; charset=utf-8"))
+        self.assertIn('id="join"', page.read().decode())
+
     def test_a_quiet_stream_gives_signs_of_life(self):
         """Sans eux, une page ne verrait pas que son Wi-Fi est coupé."""
         self.srv.PARTY_HEARTBEAT = 0.01

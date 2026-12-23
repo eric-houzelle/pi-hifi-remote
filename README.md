@@ -285,8 +285,9 @@ stopped and the spectrum shows nothing, even on the Pi.
 python3 -m unittest discover -s tests
 ```
 
-They need neither Chromium, D-Bus nor a network. The one that checks how the party pages
-reconnect runs their JavaScript with Node.js, and is skipped where it is not installed.
+They need neither Chromium, D-Bus nor a network. Those that check how the party
+pages reconnect and remember the guest run their JavaScript with Node.js, and are skipped where
+it is not installed.
 
 ## Security
 

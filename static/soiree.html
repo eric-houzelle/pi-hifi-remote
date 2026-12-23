@@ -99,8 +99,10 @@ const explain = e => e.status >= 500 ? 'Deezer ne répond pas : réessaie dans u
 /* ---------- Qui est là ----------
    Gardé par le téléphone pour rester identifié après un rechargement. */
 const KEY = 'soiree';
-let me = {};
-try { me = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { /* navigation privée : pour cette page seulement */ }
+function kept() {
+  try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; }  // navigation privée : pour cette page seulement
+}
+let me = kept();
 function remember(changes) {
   me = {...me, ...changes};
   try { localStorage.setItem(KEY, JSON.stringify(me)); } catch (e) { /* idem */ }
@@ -157,6 +159,10 @@ function enter() {
   }
 }
 function leave() {
+  // Scanner le QR code ouvre un nouvel onglet : resté sur l'ancienne soirée, celui-ci n'efface pas
+  // l'invité qui vient d'entrer dans la nouvelle, il le rejoint.
+  const other = kept();
+  if (other.token && other.token !== me.token) { me = other; return enter(); }
   remember({token: null});
   $('#toast').className = '';
   // Arrivé avec le code d'une nouvelle soirée : la fin de l'ancienne n'intéresse plus.

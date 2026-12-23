@@ -31,8 +31,15 @@ class PartyPageTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "sans Node.js, la reconnexion n'est pas vérifiée")
     def test_the_page_reconnects_by_itself(self):
-        run = subprocess.run(["node", os.path.join(ROOT, "tests", "party_follow.js"),
-                              os.path.join(ROOT, "static", "party.js")], capture_output=True, text=True, timeout=30)
+        self.play("party_follow.js", "party.js")
+
+    @unittest.skipUnless(shutil.which("node"), "sans Node.js, l'identité de l'invité n'est pas vérifiée")
+    def test_the_phone_remembers_the_guest(self):
+        self.play("party_guest.js", "soiree.html")
+
+    def play(self, script, page):
+        run = subprocess.run(["node", os.path.join(ROOT, "tests", script), os.path.join(ROOT, "static", page)],
+                             capture_output=True, text=True, timeout=30)
         self.assertEqual((run.returncode, run.stdout), (0, "ok\n"), run.stderr)
 
 
