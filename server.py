@@ -35,11 +35,14 @@ else:
     import websocket
 
     import sound
+import player_watch
+import plays
 from sleep_timer import SleepTimer
 
 HOST = os.environ.get("REMOTE_HOST", "0.0.0.0")
 PORT = int(os.environ.get("REMOTE_PORT", "8090"))
 CDP_PORT = int(os.environ.get("CDP_PORT", "9222"))
+DATA_DIR = os.path.expanduser(os.environ.get("REMOTE_DATA_DIR") or "~/.local/share/deezer-remote")
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 DEEZER_API = "https://api.deezer.com"
 
@@ -619,21 +622,30 @@ def ui_version():
     return str(max((e.stat().st_mtime_ns for e in os.scandir(STATIC_DIR) if e.is_file()), default=0))
 
 
+def deezer_state():
+    """Playback state from the Deezer player alone, or None while its page is not ready."""
+    c = chromium.call("state")
+    if not c or not c.get("ready"):
+        return None
+    track = c.get("track")
+    return {
+        "mode": "full",
+        "status": "Playing" if c.get("playing") else ("Paused" if track else "Stopped"),
+        "position": c.get("position") or 0,
+        "duration": c.get("duration") or (track or {}).get("duration", 0),
+        "track": track, "liked": c.get("liked"), "quality": c.get("quality"),
+        "upnext": c.get("upnext") or [], "flow": c.get("flow", False),
+    }
+
+
 def playback_state():
     """Playback state: from the Deezer player when DevTools is open, else from MPRIS."""
     state = {"mode": "off", "status": "Stopped", "position": 0, "duration": 0, "track": None,
              "liked": None, "quality": None, "upnext": [], "flow": False, "message": None}
     try:
-        c = chromium.call("state")
-        if c and c.get("ready"):
-            track = c.get("track")
-            state.update(
-                mode="full",
-                status="Playing" if c.get("playing") else ("Paused" if track else "Stopped"),
-                position=c.get("position") or 0,
-                duration=c.get("duration") or (track or {}).get("duration", 0),
-                track=track, liked=c.get("liked"), quality=c.get("quality"),
-                upnext=c.get("upnext") or [], flow=c.get("flow", False))
+        full = deezer_state()
+        if full:
+            state.update(full)
             return state
     except Unavailable as exc:
         state["message"] = str(exc)
@@ -648,6 +660,28 @@ def playback_state():
     except Unavailable as exc:
         state["message"] = state["message"] or str(exc)
     return state
+
+
+def make_watcher():
+    """Background watcher of the Deezer player.
+
+    It does not fall back to MPRIS, which gives neither Deezer's ids nor the same
+    titles: one track would look like two whenever DevTools drops out.
+    """
+    if DEMO:  # observe in the simulated player's time, as often as in its real one
+        interval = min(max(player_watch.INTERVAL / chromium.speed, 0.1), player_watch.INTERVAL)
+        return player_watch.PlayerWatcher(deezer_state, lambda: time.monotonic() * chromium.speed, interval)
+    return player_watch.PlayerWatcher(deezer_state)
+
+
+watcher = make_watcher()
+
+
+def start_recording():
+    """Record plays in the background; the demo's invented tracks get their own file."""
+    store = plays.PlayStore(os.path.join(DATA_DIR, "demo.db" if DEMO else "plays.db"))
+    watcher.follow(plays.PlayRecorder(store).observe)
+    watcher.start()
 
 
 def control(action, value=None):
@@ -834,6 +868,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     server.daemon_threads = True
+    start_recording()
     print(f"Télécommande Deezer sur http://{HOST}:{PORT}{' (démonstration)' if DEMO else ''}", flush=True)
     server.serve_forever()
 

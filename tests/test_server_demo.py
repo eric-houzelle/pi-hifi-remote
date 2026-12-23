@@ -1,9 +1,12 @@
 """Branchement du lecteur de démonstration dans server.py, et le vrai lecteur sans la variable."""
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
 import sys
+import tempfile
 import types
 import unittest
 from unittest import mock
@@ -65,6 +68,17 @@ class DemoServerTest(unittest.TestCase):
         self.server.mpris.command("pause")
         self.assertEqual(self.server.mpris.state()["status"], "Paused")
 
+    def test_plays_go_to_a_database_of_the_demo(self):
+        with tempfile.TemporaryDirectory() as folder:
+            srv = load_server({"REMOTE_DEMO": "1", "REMOTE_DATA_DIR": folder})
+            self.assertEqual(os.listdir(folder), [])  # charger le module n'écrit rien
+            with mock.patch.object(srv.watcher, "start") as start:
+                srv.start_recording()
+            start.assert_called_once_with()
+            self.assertEqual(os.listdir(folder), ["demo.db"])
+            srv.watcher.poll()
+            self.assertEqual(srv.watcher.last.track["id"], srv.current_state()["track"]["id"])
+
 
 class RealServerTest(unittest.TestCase):
     def setUp(self):
@@ -77,6 +91,13 @@ class RealServerTest(unittest.TestCase):
         self.assertEqual(self.server.search.__module__, "server_under_test")
         with mock.patch.object(self.server, "playback_state", return_value={"mode": "off"}):
             self.assertNotIn("demo", self.server.current_state())
+
+    def test_without_chromium_the_watcher_only_logs(self):
+        with mock.patch("urllib.request.urlopen", side_effect=OSError("refusé")), \
+                contextlib.redirect_stderr(io.StringIO()) as journal:
+            self.server.watcher.poll()
+        self.assertIsNone(self.server.watcher.last)
+        self.assertIn("DevTools", journal.getvalue())
 
     def test_only_1_turns_the_demo_on(self):
         stubs = {"dbus": types.ModuleType("dbus"), "websocket": types.ModuleType("websocket"), "sound": demo_sound}

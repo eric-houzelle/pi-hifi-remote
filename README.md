@@ -21,6 +21,9 @@ a remote control, over Wi-Fi.
 - **Sound** (*Son*): live spectrum (48 bands, 25 Hz – 20 kHz) and EasyEffects'
   10-band equalizer: enable or bypass, switch presets, preamp, band gains, reset
   to flat, save a preset.
+- **Play history**: every track played is recorded on the Pi, even when no phone has
+  the page open (see [Recorded plays](#recorded-plays)). Nothing shows it in the
+  interface yet.
 - Installable as an app on the home screen (PWA).
 
 The interface is in French.
@@ -44,6 +47,10 @@ phone ──HTTP :8090──▶ server.py ──DevTools :9222──▶ Chromium
   from `pw-record`.
 - `sleep_timer.py`: the sleep timer, tested without Chromium or D-Bus by
   `python3 -m unittest discover -s tests`.
+- `player_watch.py`: reads the player's state every 2 seconds in the background and
+  tells its subscribers when the track or the playback status changes.
+- `plays.py`: works out from those readings what was really listened to, and
+  records it in SQLite.
 - `demo_player.py`, `demo_sound.py`: the simulated player of the demo mode (below).
 - `static/`: the interface, plain HTML/JS with no dependencies.
 
@@ -101,7 +108,8 @@ Chromium.
 6. Open `http://<pi-address>:8090` on your phone, then "Add to home screen".
 
 Optional environment variables: `REMOTE_HOST` (default `0.0.0.0`),
-`REMOTE_PORT` (default `8090`), `CDP_PORT` (default `9222`).
+`REMOTE_PORT` (default `8090`), `CDP_PORT` (default `9222`), `REMOTE_DATA_DIR`
+(default `~/.local/share/deezer-remote`, where plays are recorded).
 
 `REMOTE_DEMO` and `REMOTE_DEMO_SPEED` are described below.
 
@@ -113,6 +121,27 @@ turn it off on the connection in use:
 ```sh
 sudo nmcli connection modify "<connection-name>" 802-11-wireless.powersave 2
 ```
+
+## Recorded plays
+
+Plays are kept in `plays.db`, an SQLite database created in `REMOTE_DATA_DIR` the first
+time the server starts. Its `plays` table holds one row per play: Deezer track id, title,
+artist, album, their ids, cover, duration, start (UTC) and time really listened, in
+seconds.
+
+- A play counts from 30 seconds listened, or half the track when it lasts less than a
+  minute. Anything shorter is not kept.
+- Pauses and jumps within the track are not counted as listening. A track played again
+  from its beginning is a new play.
+- The play in progress is saved every 20 seconds. After a restart, a track still in
+  progress continues its play.
+- Recording needs Chromium's DevTools port: MPRIS alone does not give Deezer's ids.
+- If Chromium is missing or the database cannot be used, the remote keeps working and
+  the error goes to the log (`journalctl --user -u deezer-remote`). An unreadable
+  database is never overwritten: move it away and a new one is created.
+
+The schema version is in `PRAGMA user_version`. In demo mode, plays go to `demo.db`
+instead, so invented tracks never mix with yours.
 
 ## Demo mode
 
