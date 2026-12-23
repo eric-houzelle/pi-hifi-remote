@@ -106,7 +106,7 @@ class PlayStore:
         self.path = path
 
     @contextlib.contextmanager
-    def _open(self):
+    def open(self):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         with contextlib.closing(sqlite3.connect(self.path)) as db, db:
             version = self._version(db)
@@ -118,6 +118,7 @@ class PlayStore:
                         db.execute(statement)
                     db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
                     version = SCHEMA_VERSION
+                db.commit()
             if version != SCHEMA_VERSION:
                 raise RuntimeError(f"schéma {version} inconnu de cette version ({SCHEMA_VERSION})")
             yield db
@@ -128,7 +129,7 @@ class PlayStore:
 
     def load(self, now, wall):
         """L'écoute en cours au dernier arrêt, ou None. `now` et `wall` sont le même instant."""
-        with self._open() as db:
+        with self.open() as db:
             row = db.execute("SELECT track, position, playing, seen_at, started_at, listened, play_id"
                              " FROM current").fetchone()
         if row is None:
@@ -141,7 +142,7 @@ class PlayStore:
     def save(self, play, seen_at):
         """Écrit l'écoute en cours, et sa ligne dans `plays` si elle compte."""
         t, listened, row = play.track, round(play.listened, 1), play.row
-        with self._open() as db:
+        with self.open() as db:
             if row is not None and not db.execute("UPDATE plays SET listened = ? WHERE id = ?",
                                                   (listened, row)).rowcount:
                 current = db.execute("SELECT play_id FROM current").fetchone()
@@ -168,7 +169,7 @@ class PlayStore:
         """
         limit = min(max(limit, 1), MAX_PAGE)
         where, args = ("WHERE id < ?", (before,)) if before is not None else ("", ())
-        with self._open() as db:
+        with self.open() as db:
             rows = db.execute(f"SELECT {', '.join(COLUMNS)} FROM plays {where} ORDER BY id DESC LIMIT ?",
                               (*args, limit + 1)).fetchall()
         return {"plays": [dict(zip(COLUMNS, row)) for row in rows[:limit]], "more": len(rows) > limit}
@@ -179,7 +180,7 @@ class PlayStore:
         SQLite redonne l'identifiant de la dernière écoute une fois celle-ci retirée :
         `started_at` évite qu'une liste périmée retire l'écoute qui en a hérité.
         """
-        with self._open() as db:
+        with self.open() as db:
             return db.execute("DELETE FROM plays WHERE id = ? AND started_at = COALESCE(?, started_at)",
                               (play_id, started_at)).rowcount > 0
 

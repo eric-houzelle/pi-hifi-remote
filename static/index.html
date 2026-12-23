@@ -126,6 +126,26 @@
   .heard .remove svg { width: 20px; height: 20px; fill: none; stroke: currentColor; }
   #plays h2:first-child { margin-top: 6px; }
   #plays-foot { text-align: center; }
+  #plays-list[hidden], #stats[hidden] { display: none; }
+  #plays-mode { margin: 0 0 16px; }
+  #plays-mode .chip { flex: 1; }
+
+  /* Statistiques : le total, le temps par jour ou par mois, puis les classements */
+  .stats-total { margin-top: 18px; }
+  .stats-total b { display: block; font-size: 36px; line-height: 1.2; font-weight: 700; }
+  .chart-read { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+  .chart-read .when::first-letter { text-transform: uppercase; }
+  .chart-max { margin-top: 12px; font-size: 11px; color: var(--muted); }
+  .chart { overflow-x: auto; scrollbar-width: none; }
+  .chart::-webkit-scrollbar { display: none; }
+  .chart-in { min-width: max-content; padding: 0 12px; }
+  .bars { display: flex; height: 140px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--muted); }
+  .bars button { flex: 1 0 4px; min-width: 0; height: 100%; padding: 0 1px; display: flex; align-items: flex-end; justify-content: center; }
+  .bars button span { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--accent); opacity: .5; }
+  .bars button.on { background: rgba(255,255,255,.08); }
+  .bars button.on span { opacity: 1; }
+  .bar-labels { display: flex; height: 20px; padding-top: 4px; font-size: 11px; color: var(--muted); }
+  .bar-labels span { flex: 1 0 4px; min-width: 0; width: 0; display: flex; justify-content: center; white-space: nowrap; }
 
   /* Recherche */
   .field { position: sticky; top: 0; z-index: 2; padding-bottom: 6px; background: linear-gradient(var(--bg) 80%, transparent); }
@@ -314,8 +334,23 @@
 
   <!-- Écoutes -->
   <section id="view-plays" class="view">
-    <div id="plays"></div>
-    <div id="plays-foot"><p class="empty">Chargement…</p></div>
+    <div class="chips" id="plays-mode" role="group" aria-label="Affichage">
+      <button class="chip on" data-mode="history" aria-pressed="true">Historique</button>
+      <button class="chip" data-mode="stats" aria-pressed="false">Statistiques</button>
+    </div>
+    <div id="plays-list">
+      <div id="plays"></div>
+      <div id="plays-foot"><p class="empty">Chargement…</p></div>
+    </div>
+    <div id="stats" hidden>
+      <div class="chips" id="stats-period" role="group" aria-label="Période">
+        <button class="chip on" data-period="week" aria-pressed="true">Semaine</button>
+        <button class="chip" data-period="month" aria-pressed="false">Mois</button>
+        <button class="chip" data-period="year" aria-pressed="false">Année</button>
+        <button class="chip" data-period="all" aria-pressed="false">Tout</button>
+      </div>
+      <div id="stats-body"></div>
+    </div>
   </section>
 </main>
 
@@ -402,7 +437,7 @@ document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + b.dataset.view));
   updateMini();
   if (b.dataset.view === 'library') loadLibrary();
-  if (b.dataset.view === 'plays') playsTurn(refreshPlays);
+  if (b.dataset.view === 'plays') refreshPlaysView();
   onSoundTab(b.dataset.view === 'sound');
   if (b.dataset.view === 'search') setTimeout(() => $('#q').focus(), 50);
 });
@@ -766,12 +801,123 @@ $('#plays').onclick = e => {
 function followPlays() {
   const view = $('#view-plays');
   if (document.hidden || !view.classList.contains('active')) return;
-  if (view.scrollTop < 100) playsTurn(refreshPlays);
+  if (view.scrollTop < 100) refreshPlaysView();
   // Plus bas, seuls les titres des jours suivent : « Aujourd'hui » ne l'est plus après minuit.
-  else if (plays && new Date().toDateString() !== playsDay) playsTurn(() => drawPlays());
+  else if (!statsOn && plays && new Date().toDateString() !== playsDay) playsTurn(() => drawPlays());
 }
 setInterval(followPlays, 30000);
 document.addEventListener('visibilitychange', followPlays);
+
+/* ---------- Statistiques ----------
+   Les jours et les mois arrivent déjà découpés à l'heure du Pi : ils sont affichés tels quels,
+   sans passer par le fuseau du téléphone. */
+let statsOn = false, statsPeriod = 'week', statsBar = null;
+const statsSeen = {};  // par période, la dernière réponse : affichée en attendant la suivante
+const STATS_EMPTY = {week: 'Aucune écoute cette semaine.', month: 'Aucune écoute ce mois-ci.',
+  year: 'Aucune écoute cette année.', all: 'Aucune écoute pour le moment.'};
+
+function refreshPlaysView() { if (statsOn) refreshStats(); else playsTurn(refreshPlays); }
+function pick(group, name, value) {
+  group.querySelectorAll('button').forEach(b => {
+    b.classList.toggle('on', b.dataset[name] === value);
+    b.setAttribute('aria-pressed', b.dataset[name] === value);
+  });
+}
+$('#plays-mode').onclick = e => {
+  const b = e.target.closest('[data-mode]'); if (!b) return;
+  statsOn = b.dataset.mode === 'stats';
+  pick($('#plays-mode'), 'mode', b.dataset.mode);
+  $('#plays-list').hidden = statsOn; $('#stats').hidden = !statsOn;
+  if (statsOn) drawStats();
+  refreshPlaysView();
+};
+$('#stats-period').onclick = e => {
+  const b = e.target.closest('[data-period]'); if (!b) return;
+  statsPeriod = b.dataset.period; statsBar = null;
+  pick($('#stats-period'), 'period', statsPeriod);
+  drawStats();
+  refreshStats();
+};
+
+const NB = '\u00a0';
+function hours(s) {
+  const m = Math.round(s / 60), h = Math.floor(m / 60);
+  if (!m) return s > 0 ? `<${NB}1${NB}min` : `0${NB}min`;
+  return h ? `${h.toLocaleString('fr-FR')}${NB}h${NB}${String(m % 60).padStart(2, '0')}` : `${m}${NB}min`;
+}
+const countLabel = n => `${n.toLocaleString('fr-FR')} écoute${n > 1 ? 's' : ''}`;
+function barDate(b) { const [y, m, d] = b.date.split('-').map(Number); return new Date(y, m - 1, d || 1, 12); }
+function barName(b, unit) {
+  return barDate(b).toLocaleDateString('fr-FR', unit === 'day' ? {weekday: 'long', day: 'numeric', month: 'long'} : {month: 'long', year: 'numeric'});
+}
+// Sous les barres : chaque jour de la semaine, une date sur sept, l'initiale des mois ou l'année.
+function barLabel(s, b, i) {
+  const d = barDate(b);
+  if (s.period === 'week') return d.toLocaleDateString('fr-FR', {weekday: 'short'});
+  if (s.period === 'month') return i % 7 ? '' : i + 1;
+  if (s.period === 'year') return d.toLocaleDateString('fr-FR', {month: 'narrow'});
+  if (d.getMonth() === 0) return d.getFullYear();
+  if (i) return '';
+  const january = 12 - d.getMonth();  // l'année de départ, si la place ne manque pas avant la suivante
+  return january >= s.buckets.length * .12 ? d.getFullYear() : '';
+}
+function chartHtml(s) {
+  const max = Math.max(...s.buckets.map(b => b.listened));
+  return `<h2>${s.unit === 'day' ? 'Temps par jour' : 'Temps par mois'}</h2>
+    <div class="chart-read" id="chart-read"><span class="when"></span><b></b></div>
+    <div class="chart-max" aria-hidden="true">${hours(max)}</div>
+    <div class="chart" id="chart"><div class="chart-in">
+      <div class="bars">${s.buckets.map(b => `<button data-bar="${b.date}" aria-label="${esc(barName(b, s.unit))} : ${hours(b.listened)}">${
+        b.listened ? `<span style="height:max(2px,${(b.listened / max * 100).toFixed(1)}%)"></span>` : ''}</button>`).join('')}</div>
+      <div class="bar-labels" aria-hidden="true">${s.buckets.map((b, i) => `<span>${barLabel(s, b, i)}</span>`).join('')}</div>
+    </div></div>`;
+}
+function topHtml(s) {
+  const list = (title, rows) => rows.length ? `<h2>${title}</h2><div class="list">${rows.join('')}</div>` : '';
+  const time = x => `<span class="dur">${hours(x.listened)}</span>`;
+  const open = (kind, x) => x.id && x.id !== '0' ? `data-act="${kind}" data-id="${esc(x.id)}"` : 'disabled';  // sans fiche chez Deezer
+  const sub = x => [x.artist, countLabel(x.count)].filter(Boolean).join(' · ');
+  return list('Morceaux', s.tracks.map(t => row(small(t.cover), t.title, sub(t), trackAttrs(t), time(t)))) +
+    list('Artistes', s.artists.map(a => row(small(a.cover), a.name, sub(a), open('artist', a), time(a), true))) +
+    list('Albums', s.albums.map(a => row(small(a.cover), a.title, sub(a), open('album', a), time(a))));
+}
+function drawStats() {
+  const s = statsSeen[statsPeriod];
+  if (!s) { setHtml('#stats-body', LOADING); return; }
+  if (!s.count) { setHtml('#stats-body', `<p class="empty">${STATS_EMPTY[s.period]}</p>`); return; }
+  const html = `<div class="stats-total"><b>${hours(s.listened)}</b><span class="muted">${countLabel(s.count)}</span></div>${chartHtml(s)}${topHtml(s)}`;
+  if (html !== htmlCache['#stats-body']) {
+    const old = $('#chart'), left = old && old.dataset.period === s.period ? old.scrollLeft : 1e6;  // d'abord les plus récentes
+    setHtml('#stats-body', html);
+    $('#chart').dataset.period = s.period;
+    $('#chart').scrollLeft = left;
+  }
+  showBar();
+}
+// La barre touchée se lit au-dessus du graphique ; sans choix, celle d'aujourd'hui ou du mois.
+function showBar() {
+  const s = statsSeen[statsPeriod];
+  const b = s.buckets.find(x => x.date === statsBar) || s.buckets.find(x => x.date === s.current);
+  document.querySelectorAll('#chart [data-bar]').forEach(x => x.classList.toggle('on', x.dataset.bar === b.date));
+  $('#chart-read .when').textContent = barName(b, s.unit);
+  $('#chart-read b').textContent = hours(b.listened);
+}
+$('#stats-body').onclick = $('#stats-body').onmouseover = e => {
+  if (e.type === 'click' && e.target.closest('[data-retry]')) { setHtml('#stats-body', LOADING); refreshStats(); return; }
+  const b = e.target.closest('[data-bar]'); if (!b) return;
+  statsBar = b.dataset.bar;
+  showBar();
+};
+let statsSeq = 0;
+async function refreshStats() {
+  const seq = ++statsSeq, period = statsPeriod;
+  let error = null;
+  try { statsSeen[period] = await api('/api/plays/stats?period=' + period); }
+  catch (e) { error = e; }
+  if (seq !== statsSeq) return;  // une autre période a été choisie entre-temps
+  if (!error || statsSeen[period]) drawStats();  // des chiffres déjà affichés restent utiles
+  else setHtml('#stats-body', `<div style="text-align:center"><p class="empty">${esc(error.message)}</p><button class="btn ghost" data-retry>Réessayer</button></div>`);
+}
 
 /* ---------- Fiches ----------
    Chaque fiche ouverte (album, artiste, playlist) s'empile sur la précédente et ajoute une

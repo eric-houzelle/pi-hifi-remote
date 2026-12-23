@@ -1,10 +1,14 @@
 """L'historique des écoutes par l'API : requêtes données au Handler, sans port ouvert."""
+import contextlib
 import io
 import json
 import os
+import sqlite3
 import sys
 import tempfile
+import time
 import unittest
+from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -97,9 +101,42 @@ class PlaysApiTest(unittest.TestCase):
     def test_unreadable_database(self):
         with open(self.path, "wb") as f:
             f.write(b"pas une base" * 100)
-        status, body = self.request("GET", "/api/plays")
-        self.assertEqual(status, 502)
-        self.assertIn("istorique", body["error"])
+        for path in ("/api/plays", "/api/plays/stats"):
+            status, body = self.request("GET", path)
+            self.assertEqual(status, 502)
+            self.assertIn("istorique", body["error"])
+
+    def test_stats(self):
+        self.record(3)
+        status, body = self.request("GET", "/api/plays/stats?period=all")
+        self.assertEqual((status, body["period"], body["listened"], body["count"]), (200, "all", 120, 3))
+        self.assertEqual([t["id"] for t in body["tracks"]], ["102", "101", "100"])
+        self.assertEqual(self.request("GET", "/api/plays/stats")[1]["period"], "week")
+        self.assertEqual(self.request("GET", "/api/plays/stats?period=hier")[0], 400)
+
+    def test_stats_of_50000_plays_in_less_than_200_ms(self):
+        self.record(1)
+        now = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
+        self.server.stats.wall = now.timestamp
+        with contextlib.closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("DELETE FROM plays")
+            db.executemany(
+                "INSERT INTO plays (track_id, title, artist, album, artist_id, album_id, cover, duration,"
+                " started_at, listened) VALUES (?, ?, ?, ?, ?, ?, ?, 200, ?, ?)",
+                ((str(t), f"Titre {t}", f"Artiste {t // 40}", f"Album {t // 10}", str(t // 40), str(t // 10),
+                  f"https://exemple/{t}/500x500.jpg",
+                  (now - timedelta(minutes=10 * i)).strftime("%Y-%m-%dT%H:%M:%SZ"), 30 + i % 1700 / 10)
+                 for i in range(50_000) for t in [i * 7919 % 8000]))
+        # Le meilleur de plusieurs essais : une machine occupée ralentit l'un ou l'autre, pas tous.
+        took = []
+        for _ in range(10):
+            start = time.perf_counter()
+            status, body = self.request("GET", "/api/plays/stats?period=all")
+            took.append(time.perf_counter() - start)
+            self.assertEqual((status, body["count"]), (200, 50_000))
+            if took[-1] < 0.2:
+                break
+        self.assertLess(min(took), 0.2)
 
 
 if __name__ == "__main__":

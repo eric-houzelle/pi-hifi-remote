@@ -24,6 +24,10 @@ a remote control, over Wi-Fi.
 - **Play history** (*Écoutes*): the tracks played, grouped by day, at the phone's local
   time. Tap one to play it again, or remove it from the history. They are recorded on
   the Pi even when no phone has the page open (see [Recorded plays](#recorded-plays)).
+- **Listening statistics** (*Écoutes*, then *Statistiques*): for this week, month, year or
+  everything, the total time listened, a bar chart by day or month, and the ten most
+  heard tracks, artists and albums. Tap a bar to read it, a track to play it, an artist or
+  an album to open its page.
 - **Lyrics** (*Paroles*, in *En cours*): a full-screen karaoke view, where the current line
   stands out and the text scrolls with the music (see [Karaoke view](#karaoke-view)).
 - **Party mode**: guests propose tracks and vote, the best ranked one plays next (see
@@ -58,6 +62,7 @@ phone ──HTTP :8090──▶ server.py ──DevTools :9222──▶ Chromium
   right after the expected end of a track.
 - `plays.py`: works out from those readings what was really listened to, records it in
   SQLite and reads the history back page by page.
+- `play_stats.py`: adds those plays up by period, and ranks tracks, artists and albums.
 - `party.py`: the party: guests, common queue, votes, and which track plays next.
 - `party_invite.py`: the address and the QR code given to guests; `qr.py` draws the QR code,
   without any dependency or outside service.
@@ -157,7 +162,7 @@ seconds.
   the error goes to the log (`journalctl --user -u deezer-remote`). An unreadable
   database is never overwritten: move it away and a new one is created.
 
-The *Écoutes* tab reads and edits this history through two requests:
+The *Écoutes* tab reads and edits this history through these requests:
 
 - `GET /api/plays?before=<id>&limit=50` returns `{"plays": [...], "more": true}`, latest
   first. `before` is the id of the last play already received, left out for the first
@@ -166,6 +171,18 @@ The *Écoutes* tab reads and edits this history through two requests:
   too: the rest of that play is not recorded. The id of the latest play can be given again
   once it is removed: add `?started_at=<its started_at>` to remove that very play or
   nothing (404).
+- `GET /api/plays/stats?period=week|month|year|all` (`week` by default) returns the
+  statistics of the current week (from Monday), month or year, or of every play:
+  - `listened` (seconds) and `count` (plays) for the whole period;
+  - `buckets`, `[{"date": "2026-12-21", "listened": 5400}, ...]`: the time per day, or per
+    month (`"2026-12"`) for `year` and `all`, as told by `unit` (`day` or `month`). Days
+    without plays, and those still to come, are there at zero; `current` is today's
+    `date`. `all` starts with the month of the first play;
+  - `tracks`, `artists`, `albums`: ten at most, by time listened, then by number of plays,
+    then the latest heard. Each has its `id`, `cover`, `listened` and `count`.
+
+  Days and months follow the Pi's time zone, unlike the history list, which uses the
+  phone's. A play across midnight counts entirely on the day it starts.
 
 The schema version is in `PRAGMA user_version`. In demo mode, plays go to `demo.db`
 instead, so invented tracks never mix with yours.

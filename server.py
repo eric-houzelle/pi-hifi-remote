@@ -42,6 +42,7 @@ else:
 import lyrics
 import party
 import party_invite
+import play_stats
 import player_watch
 import plays
 from sleep_timer import SleepTimer
@@ -757,6 +758,7 @@ watcher = make_watcher()
 
 # The demo's invented tracks get their own file.
 play_store = plays.PlayStore(os.path.join(DATA_DIR, "demo.db" if DEMO else "plays.db"))
+stats = play_stats.PlayStats(play_store)
 
 
 soiree = party.Party(
@@ -820,6 +822,13 @@ def plays_page(before=None, limit="50"):
     before, limit = before and whole_number(before), whole_number(limit)
     try:
         return play_store.page(before, limit)
+    except (sqlite3.Error, OSError, RuntimeError) as exc:
+        raise RuntimeError(f"Historique illisible : {exc}") from exc
+
+
+def plays_stats(period="week"):
+    try:
+        return stats.read(period)
     except (sqlite3.Error, OSError, RuntimeError) as exc:
         raise RuntimeError(f"Historique illisible : {exc}") from exc
 
@@ -952,6 +961,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._guard(lambda: library(refresh="refresh" in q))
         if path == "/api/plays":
             return self._guard(lambda: plays_page(**{k: q[k][0] for k in ("before", "limit") if k in q}))
+        if path == "/api/plays/stats":
+            return self._guard(lambda: plays_stats(**{k: q[k][0] for k in ("period",) if k in q}))
         if path == "/api/cover":
             return self._cover()
         if path == "/api/sound":
