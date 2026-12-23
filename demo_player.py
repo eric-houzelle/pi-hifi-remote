@@ -87,7 +87,7 @@ def _by_id(items, item_id):
 
 
 class DemoPlayer:
-    CALLS = ("state", "control", "seek", "jump", "play", "playIn", "playlist", "library", "toggleLike")
+    CALLS = ("state", "control", "seek", "jump", "play", "playIn", "playParty", "playlist", "library", "toggleLike")
 
     def __init__(self, speed=1.0, clock=time.monotonic, rng=None):
         self.speed = speed
@@ -242,6 +242,16 @@ class DemoPlayer:
         self._start(tracks, index)
         return True
 
+    def playParty(self, track_id, playlist_id, after_id):
+        if track_id in self._unavailable:
+            return None
+        first = [_by_id(self._tracks, track_id)] if track_id else []
+        rest = [t for t in self._list("playlist", playlist_id) if t["id"] not in self._unavailable]
+        ids = [t["id"] for t in rest]
+        cut = ids.index(after_id) + 1 if after_id in ids else 0
+        self._start(first + rest[cut:] + rest[:cut])
+        return {"track": self._queue[0], "background": ids}
+
     def playlist(self, item_id):
         p = self._loved if item_id == "loved" else _by_id([self._loved] + self._playlists, item_id)
         return {
@@ -288,6 +298,9 @@ class DemoPlayer:
             "playlists": [dict(_pick(p, "id", "title", "cover"), count=len(p["tracks"]), owner="Démo")
                           for p in found(self._playlists, "title")[:8]],
         }
+
+    def track_info(self, track_id):
+        return self._track_item(_by_id(self._tracks, track_id))
 
     def album(self, album_id):
         a = _by_id(self._albums, album_id)

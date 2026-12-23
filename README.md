@@ -24,6 +24,10 @@ a remote control, over Wi-Fi.
 - **Play history** (*Écoutes*): the tracks played, grouped by day, at the phone's local
   time. Tap one to play it again, or remove it from the history. They are recorded on
   the Pi even when no phone has the page open (see [Recorded plays](#recorded-plays)).
+- **Lyrics**: the server finds the current track's lyrics, synchronised when they exist
+  (see [Lyrics](#lyrics)). Nothing shows them in the interface yet.
+- **Party mode**: guests propose tracks and vote, the best ranked one plays next (see
+  [Party mode](#party-mode)). Only the server side exists so far.
 - Installable as an app on the home screen (PWA).
 
 The interface is in French.
@@ -34,6 +38,7 @@ The interface is in French.
 phone ──HTTP :8090──▶ server.py ──DevTools :9222──▶ Chromium (deezer.com)
                           │
                           ├── D-Bus MPRIS (fallback when DevTools is unavailable)
+                          ├── HTTPS ──▶ LRCLIB (lyrics, kept on disk)
                           ├── GSettings + CLI ──▶ EasyEffects
                           └── pw-record (DAC monitor) ──▶ FFT ──▶ spectrum (SSE)
 ```
@@ -48,10 +53,15 @@ phone ──HTTP :8090──▶ server.py ──DevTools :9222──▶ Chromium
 - `sleep_timer.py`: the sleep timer, tested without Chromium or D-Bus by
   `python3 -m unittest discover -s tests`.
 - `player_watch.py`: reads the player's state every 2 seconds in the background and
-  tells its subscribers when the track or the playback status changes.
+  tells its subscribers when the track or the playback status changes. It reads once more
+  right after the expected end of a track.
 - `plays.py`: works out from those readings what was really listened to, records it in
   SQLite and reads the history back page by page.
-- `demo_player.py`, `demo_sound.py`: the simulated player of the demo mode (below).
+- `party.py`: the party: guests, common queue, votes, and which track plays next.
+- `lyrics.py`: finds the current track's lyrics on LRCLIB and keeps them on disk;
+  `lrc.py` reads the LRC format (lines with their times).
+- `demo_player.py`, `demo_sound.py`, `demo_lyrics.py`: the simulated player of the
+  demo mode (below).
 - `static/`: the interface, plain HTML/JS with no dependencies.
 
 > Playback control relies on the internals of Deezer's web player, which are
@@ -109,7 +119,8 @@ Chromium.
 
 Optional environment variables: `REMOTE_HOST` (default `0.0.0.0`),
 `REMOTE_PORT` (default `8090`), `CDP_PORT` (default `9222`), `REMOTE_DATA_DIR`
-(default `~/.local/share/deezer-remote`, where plays are recorded).
+(default `~/.local/share/deezer-remote`, where plays, lyrics and the party are kept),
+`REMOTE_LYRICS` (`0` turns lyrics off, see [Lyrics](#lyrics)).
 
 `REMOTE_DEMO` and `REMOTE_DEMO_SPEED` are described below.
 
@@ -151,6 +162,75 @@ The *Écoutes* tab reads and edits this history through two requests:
 The schema version is in `PRAGMA user_version`. In demo mode, plays go to `demo.db`
 instead, so invented tracks never mix with yours.
 
+## Party mode
+
+The host starts a party with a background playlist and gives its 5-character code to the
+guests. There is one party at a time.
+
+- A guest joins with the code and a first name (20 characters at most) and gets a secret
+  token. Two guests may have the same name.
+- A guest can have 3 proposals waiting. Proposing counts as a vote; proposing a track that
+  is already waiting votes for it. A track played less than an hour ago is refused (one
+  interrupted before 30 seconds does not count as played).
+- One vote per guest and per track, which can be withdrawn. Most votes first, then the
+  oldest proposal. A track left with no vote stays in the queue, last.
+- When a track ends, the best ranked one plays; without proposals the background playlist
+  goes on where it was, in a loop. A track in progress is never cut, including the one
+  playing when the party starts or one chosen by hand: the queue takes over at its end.
+  Only the "next" button skips it, and it then follows the common queue.
+- A track Deezer refuses is removed and the next one is tried. If the failure may come from
+  elsewhere (network, Chromium), the track stays in the queue for another time.
+- Stopping the party leaves the music playing, and the tokens stop working.
+
+Deezer's player starts the next background track by itself: it may be heard for an instant
+before the guests' choice replaces it. As with recorded plays, chaining needs the DevTools
+port.
+
+The party is saved at every change in `REMOTE_DATA_DIR/party.json` (`party-demo.json` in demo
+mode), readable by its owner only since it holds the code and the tokens, and goes on after a
+restart. An unreadable file is renamed `party.json.illisible`. The code and the tokens are
+never written to a log.
+
+| Request | Body | Who |
+|---|---|---|
+| `GET /api/party` | | host: queue and code |
+| `POST /api/party/start` | `playlist_id` (or `"loved"`) | host |
+| `POST /api/party/stop`, `POST /api/party/next` | | host |
+| `POST /api/party/remove` | `id` (of the proposal) | host |
+| `POST /api/party/join` | `code`, `name` → `token` | guest |
+| `POST /api/party/propose` | `token`, `track_id` | guest |
+| `POST /api/party/vote` | `token`, `id`, `value` (`true` or `false`) | guest |
+| `GET /api/party/events?token=…` | | live queue (SSE) |
+
+`events` sends the queue on connection and at every change. With a token it also tells what
+that guest proposed (`mine`) and voted for (`voted`), and ends with the party; the token is
+optional, for the host. Refusals come as `{"error": "…"}`, in French: 403 for a wrong code or
+token, 409 when the party's rules say no, 400 for an invalid request.
+
+## Lyrics
+
+`GET /api/lyrics` returns the lyrics of the current track:
+
+```json
+{"track_id": "123", "kind": "synced", "lines": [{"at": 12.3, "text": "…"}], "source": "lrclib"}
+```
+
+- `kind` is `synced`, `plain`, `instrumental` or `none` (no lyrics found). `at` is in
+  seconds, `null` for plain lyrics; a synced line with an empty text is a silence.
+- `track_id` is `null` when only MPRIS is available, as it does not give Deezer's ids.
+- Lyrics come from [LRCLIB](https://lrclib.net), a free public database. **The title,
+  artist, album and duration of the track are sent to it**, only when lyrics are asked for
+  and not already on disk. `REMOTE_LYRICS=0` turns lyrics off: nothing is sent, and `kind`
+  is always `none`.
+- Only the same artist, an equivalent title and a duration within 3 seconds are accepted:
+  no lyrics rather than those of another version. "(Remastered 2011)" or "feat." do not
+  matter; "(Live)" or "(Remix)" do.
+- Answers are kept in the `lyrics` folder of `REMOTE_DATA_DIR`, for good when lyrics were
+  found and for a week when there are none. Delete the folder to ask again.
+- When LRCLIB is down or takes more than 4 seconds, the answer is an error 503 with a
+  message in `error`. It is not kept, playback is not affected, and a slow search goes on
+  in the background for the next request.
+
 ## Demo mode
 
 To work on the interface without a Pi, Chromium or a Deezer account:
@@ -161,7 +241,8 @@ REMOTE_DEMO=1 python3 server.py
 
 A simulated player replaces Chromium and MPRIS. It knows about twenty invented
 tracks, with a few albums, artists and playlists; playback, queue, likes, search
-and the album and artist pages all work from them, with no Internet access. The
+and the album and artist pages all work from them, with no Internet access. Several
+tracks have invented lyrics, with every kind in the first playlist. The
 interface shows a "Démo" bar at the top of every page.
 
 Only Python's standard library is needed: none of the packages listed above.
@@ -183,3 +264,7 @@ They need neither Chromium, D-Bus nor a network.
 
 The server has no password and no HTTPS: it is meant for your home network. Do
 not expose it to the Internet (no port forwarding to 8090).
+
+Party mode does not change that: its code and tokens tell guests apart, they do not protect
+the rest of the remote. Anyone on the local network who knows the main address can control
+everything, the party included.

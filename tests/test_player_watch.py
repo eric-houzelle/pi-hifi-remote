@@ -65,6 +65,16 @@ class PlayerWatcherTest(unittest.TestCase):
         self.assertIsNone(self.changes[-1][0])
         self.assertEqual(self.journal.getvalue().count("\n"), 2)
 
+    def test_reads_again_right_after_the_end_of_the_track(self):
+        self.assertEqual(self.watcher.delay(), 2)
+        for position, status, expected in ((100, "Playing", 2), (199, "Playing", 1.2), (199, "Paused", 2),
+                                           (200, "Playing", 2)):
+            self.poll(state(position=position, status=status))
+            self.assertAlmostEqual(self.watcher.delay(), expected)
+        self.watcher.speed = 2
+        self.poll(state(position=199))
+        self.assertAlmostEqual(self.watcher.delay(), 0.6)  # la marge aussi est dans le temps du lecteur
+
     def test_empty_player(self):
         self.poll(state(None, "Stopped"))
         self.assertIsNone(self.watcher.last.track)
