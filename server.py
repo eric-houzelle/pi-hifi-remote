@@ -803,10 +803,10 @@ def plays_page(before=None, limit="50"):
         raise RuntimeError(f"Historique illisible : {exc}") from exc
 
 
-def remove_play(play_id):
+def remove_play(play_id, started_at=None):
     play_id = whole_number(play_id)
     try:
-        removed = play_store.remove(play_id)
+        removed = play_store.remove(play_id, started_at)
     except (sqlite3.Error, OSError, RuntimeError) as exc:
         raise RuntimeError(f"Historique inutilisable : {exc}") from exc
     if not removed:
@@ -965,9 +965,10 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(HTTPStatus.NOT_FOUND, {"error": "introuvable"})
 
     def do_DELETE(self):
-        path = urllib.parse.urlparse(self.path).path
+        url = urllib.parse.urlparse(self.path)
+        path, q = url.path, urllib.parse.parse_qs(url.query)
         if path.startswith("/api/plays/"):
-            return self._guard(lambda: remove_play(path.rsplit("/", 1)[1]))
+            return self._guard(lambda: remove_play(path.rsplit("/", 1)[1], (q.get("started_at") or [None])[0]))
         return self._send(HTTPStatus.NOT_FOUND, {"error": "introuvable"})
 
     def _party_events(self, token):

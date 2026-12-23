@@ -715,7 +715,7 @@ $('#plays').onclick = e => {
   const p = plays.find(x => x.id === Number(b.dataset.remove));
   if (!p || !confirm(`Retirer « ${p.title} », écouté à ${playTime(p)}, de l'historique ?`)) return;
   playsTurn(async () => {
-    try { await api('/api/plays/' + p.id, undefined, 'DELETE'); }
+    try { await api(`/api/plays/${p.id}?started_at=${encodeURIComponent(p.started_at)}`, undefined, 'DELETE'); }
     catch (e) { if (e.status !== 404) { toast(e.message, true); return; } }  // 404 : déjà retirée ailleurs
     plays = plays.filter(x => x.id !== p.id);
     drawPlays();

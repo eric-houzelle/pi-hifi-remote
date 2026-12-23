@@ -73,6 +73,18 @@ class PlaysApiTest(unittest.TestCase):
         self.assertEqual(self.ids("/api/plays"), ([3, 1], False))
         self.assertEqual(self.request("DELETE", "/api/plays/2")[0], 404)
 
+    def test_an_outdated_list_does_not_remove_the_play_that_took_the_id(self):
+        self.record(1)
+        old = self.request("GET", "/api/plays")[1]["plays"][0]
+        self.assertEqual(self.request("DELETE", "/api/plays/1")[0], 200)
+        track = {"id": "200", "title": "Suivant", "duration": 200}
+        plays.PlayStore(self.path).save(plays.Play(track, 40, True, 0, started_at=1_700_009_000, listened=40), 0)
+        new = self.request("GET", "/api/plays")[1]["plays"][0]
+        self.assertEqual(new["id"], old["id"])
+        self.assertEqual(self.request("DELETE", f"/api/plays/1?started_at={old['started_at']}")[0], 404)
+        self.assertEqual(self.ids("/api/plays"), ([1], False))
+        self.assertEqual(self.request("DELETE", f"/api/plays/1?started_at={new['started_at']}")[0], 200)
+
     def test_wrong_requests(self):
         self.record(1)
         for path in ("?before=hier", "?before=-1", "?limit=1.5", "?before=" + "9" * 30):

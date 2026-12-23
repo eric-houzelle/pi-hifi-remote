@@ -173,10 +173,15 @@ class PlayStore:
                               (*args, limit + 1)).fetchall()
         return {"plays": [dict(zip(COLUMNS, row)) for row in rows[:limit]], "more": len(rows) > limit}
 
-    def remove(self, play_id):
-        """Retire une écoute ; False si elle n'y est pas (ou plus)."""
+    def remove(self, play_id, started_at=None):
+        """Retire une écoute ; False si elle n'y est pas (ou plus).
+
+        SQLite redonne l'identifiant de la dernière écoute une fois celle-ci retirée :
+        `started_at` évite qu'une liste périmée retire l'écoute qui en a hérité.
+        """
         with self._open() as db:
-            return db.execute("DELETE FROM plays WHERE id = ?", (play_id,)).rowcount > 0
+            return db.execute("DELETE FROM plays WHERE id = ? AND started_at = COALESCE(?, started_at)",
+                              (play_id, started_at)).rowcount > 0
 
 
 class PlayRecorder:

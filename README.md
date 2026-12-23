@@ -157,7 +157,9 @@ The *Écoutes* tab reads and edits this history through two requests:
   first. `before` is the id of the last play already received, left out for the first
   page; `limit` is 50 by default, 200 at most; `more` tells whether older plays remain.
 - `DELETE /api/plays/<id>` removes one play for good. Removing the play in progress works
-  too: the rest of that play is not recorded.
+  too: the rest of that play is not recorded. The id of the latest play can be given again
+  once it is removed: add `?started_at=<its started_at>` to remove that very play or
+  nothing (404).
 
 The schema version is in `PRAGMA user_version`. In demo mode, plays go to `demo.db`
 instead, so invented tracks never mix with yours.
