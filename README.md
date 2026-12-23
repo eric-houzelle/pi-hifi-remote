@@ -26,6 +26,8 @@ a remote control, over Wi-Fi.
   interface yet.
 - **Lyrics** (*Paroles*, in *En cours*): a full-screen karaoke view, where the current line
   stands out and the text scrolls with the music (see [Karaoke view](#karaoke-view)).
+- **Party mode**: guests propose tracks and vote, the best ranked one plays next (see
+  [Party mode](#party-mode)). Only the server side exists so far.
 - Installable as an app on the home screen (PWA).
 
 The interface is in French.
@@ -51,9 +53,11 @@ phone ──HTTP :8090──▶ server.py ──DevTools :9222──▶ Chromium
 - `sleep_timer.py`: the sleep timer, tested without Chromium or D-Bus by
   `python3 -m unittest discover -s tests`.
 - `player_watch.py`: reads the player's state every 2 seconds in the background and
-  tells its subscribers when the track or the playback status changes.
+  tells its subscribers when the track or the playback status changes. It reads once more
+  right after the expected end of a track.
 - `plays.py`: works out from those readings what was really listened to, and
   records it in SQLite.
+- `party.py`: the party: guests, common queue, votes, and which track plays next.
 - `lyrics.py`: finds the current track's lyrics on LRCLIB and keeps them on disk;
   `lrc.py` reads the LRC format (lines with their times).
 - `demo_player.py`, `demo_sound.py`, `demo_lyrics.py`: the simulated player of the
@@ -116,7 +120,7 @@ Chromium.
 
 Optional environment variables: `REMOTE_HOST` (default `0.0.0.0`),
 `REMOTE_PORT` (default `8090`), `CDP_PORT` (default `9222`), `REMOTE_DATA_DIR`
-(default `~/.local/share/deezer-remote`, where plays and lyrics are kept),
+(default `~/.local/share/deezer-remote`, where plays, lyrics and the party are kept),
 `REMOTE_LYRICS` (`0` turns lyrics off, see [Lyrics](#lyrics)).
 
 `REMOTE_DEMO` and `REMOTE_DEMO_SPEED` are described below.
@@ -150,6 +154,51 @@ seconds.
 
 The schema version is in `PRAGMA user_version`. In demo mode, plays go to `demo.db`
 instead, so invented tracks never mix with yours.
+
+## Party mode
+
+The host starts a party with a background playlist and gives its 5-character code to the
+guests. There is one party at a time.
+
+- A guest joins with the code and a first name (20 characters at most) and gets a secret
+  token. Two guests may have the same name.
+- A guest can have 3 proposals waiting. Proposing counts as a vote; proposing a track that
+  is already waiting votes for it. A track played less than an hour ago is refused (one
+  interrupted before 30 seconds does not count as played).
+- One vote per guest and per track, which can be withdrawn. Most votes first, then the
+  oldest proposal. A track left with no vote stays in the queue, last.
+- When a track ends, the best ranked one plays; without proposals the background playlist
+  goes on where it was, in a loop. A track in progress is never cut, including the one
+  playing when the party starts or one chosen by hand: the queue takes over at its end.
+  Only the "next" button skips it, and it then follows the common queue.
+- A track Deezer refuses is removed and the next one is tried. If the failure may come from
+  elsewhere (network, Chromium), the track stays in the queue for another time.
+- Stopping the party leaves the music playing, and the tokens stop working.
+
+Deezer's player starts the next background track by itself: it may be heard for an instant
+before the guests' choice replaces it. As with recorded plays, chaining needs the DevTools
+port.
+
+The party is saved at every change in `REMOTE_DATA_DIR/party.json` (`party-demo.json` in demo
+mode), readable by its owner only since it holds the code and the tokens, and goes on after a
+restart. An unreadable file is renamed `party.json.illisible`. The code and the tokens are
+never written to a log.
+
+| Request | Body | Who |
+|---|---|---|
+| `GET /api/party` | | host: queue and code |
+| `POST /api/party/start` | `playlist_id` (or `"loved"`) | host |
+| `POST /api/party/stop`, `POST /api/party/next` | | host |
+| `POST /api/party/remove` | `id` (of the proposal) | host |
+| `POST /api/party/join` | `code`, `name` → `token` | guest |
+| `POST /api/party/propose` | `token`, `track_id` | guest |
+| `POST /api/party/vote` | `token`, `id`, `value` (`true` or `false`) | guest |
+| `GET /api/party/events?token=…` | | live queue (SSE) |
+
+`events` sends the queue on connection and at every change. With a token it also tells what
+that guest proposed (`mine`) and voted for (`voted`), and ends with the party; the token is
+optional, for the host. Refusals come as `{"error": "…"}`, in French: 403 for a wrong code or
+token, 409 when the party's rules say no, 400 for an invalid request.
 
 ## Lyrics
 
@@ -227,3 +276,7 @@ Node, and are skipped when `node` is not installed.
 
 The server has no password and no HTTPS: it is meant for your home network. Do
 not expose it to the Internet (no port forwarding to 8090).
+
+Party mode does not change that: its code and tokens tell guests apart, they do not protect
+the rest of the remote. Anyone on the local network who knows the main address can control
+everything, the party included.
