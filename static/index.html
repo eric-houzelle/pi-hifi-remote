@@ -43,6 +43,17 @@
     font-size: 14px; margin-bottom: 14px; }
   .banner[hidden] { display: none; }
 
+  /* Mode démonstration : bandeau en haut de l'écran, au-dessus des vues et des fiches */
+  .demo-bar { display: none; position: fixed; z-index: 12; top: 0; left: 0; right: 0; height: var(--demo-h);
+    padding-top: env(safe-area-inset-top); align-items: center; justify-content: center;
+    background: var(--accent); color: var(--accent-ink); font-size: 13px; font-weight: 700; }
+  .demo { --demo-h: calc(26px + env(safe-area-inset-top)); }
+  .demo .demo-bar { display: flex; }
+  .demo main { padding-top: var(--demo-h); }
+  .demo .view { padding-top: 16px; }
+  .demo .sheet { top: var(--demo-h); }
+  .demo .sheet-head { padding-top: 6px; }
+
   /* En cours */
   .cover-wrap { width: min(100%, 420px); margin: 8px auto 0; aspect-ratio: 1; border-radius: var(--radius);
     overflow: hidden; background: var(--panel); box-shadow: 0 20px 50px rgba(0,0,0,.5); }
@@ -216,6 +227,7 @@
 </head>
 <body>
 <div id="backdrop"></div>
+<div class="demo-bar">Démo · lecteur simulé, sans son</div>
 <main>
   <!-- En cours -->
   <section id="view-now" class="view active">
@@ -348,7 +360,7 @@ let sheets = [];  // fiches ouvertes les unes sur les autres ; la dernière est 
 
 function position() {
   if (!state) return 0;
-  const p = state.position + (state.status === 'Playing' ? (Date.now() - stateAt) / 1000 : 0);
+  const p = state.position + (state.status === 'Playing' ? (Date.now() - stateAt) / 1000 * (state.demo ? state.demo.speed : 1) : 0);
   return Math.min(p, state.duration || p);
 }
 
@@ -385,6 +397,7 @@ function renderMini(s) {
 
 function render() {
   const s = state, t = s.track;
+  document.body.classList.toggle('demo', !!s.demo);
   const banner = $('#banner');
   if (s.mode === 'off') { banner.hidden = false; banner.textContent = 'Le Raspberry ne joue rien pour le moment, ou le lecteur Deezer est fermé.'; }
   else if (s.mode === 'basic') { banner.hidden = false; banner.textContent = 'Mode limité : lecture et morceau en cours seulement. Chromium doit être relancé pour la recherche et la bibliothèque.'; }
