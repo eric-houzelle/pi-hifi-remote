@@ -643,7 +643,7 @@ function renderLibrary(filter) {
    Le serveur donne les heures en UTC : jours et heures sont calculés ici, à l'heure du téléphone.
    Lectures et retraits passent l'un après l'autre : une page demandée avant un retrait ne
    peut pas ramener l'écoute retirée. */
-let plays = null, playsMore = false, playsKey = null, playsQueue = Promise.resolve();
+let plays = null, playsMore = false, playsKey = null, playsDay = null, playsQueue = Promise.resolve();
 const playsTurn = job => playsQueue = playsQueue.then(job).catch(playsError);
 const playsFoot = $('#plays-foot');
 const playsObserver = new IntersectionObserver(entries => {
@@ -672,9 +672,10 @@ function playsHtml(from) {
 }
 // `from` : premier élément pas encore affiché, quand une page vient s'ajouter en bas.
 function drawPlays(from = 0) {
-  const key = new Date().toDateString() + plays.map(p => p.id + p.started_at).join();
+  const today = new Date().toDateString(), key = today + plays.map(p => p.id + p.started_at).join();
+  if (today !== playsDay) from = 0;  // minuit est passé : les jours déjà affichés ont changé de nom
   if (key !== playsKey) {
-    playsKey = key;
+    playsKey = key; playsDay = today;
     if (from) $('#plays').insertAdjacentHTML('beforeend', playsHtml(from)); else $('#plays').innerHTML = playsHtml(0);
   }
   playsFoot.innerHTML = playsMore ? LOADING : plays.length ? ''
@@ -721,10 +722,13 @@ $('#plays').onclick = e => {
     toast('Écoute retirée');
   });
 };
-const playsShown = () => !document.hidden && $('#view-plays').classList.contains('active');
 // Un nouveau morceau arrive en tête : seulement si on la regarde, pour ne pas décaler la lecture.
-setInterval(() => { if (playsShown() && $('#view-plays').scrollTop < 100) playsTurn(refreshPlays); }, 30000);
-document.addEventListener('visibilitychange', () => { if (playsShown()) playsTurn(refreshPlays); });
+function followPlays() {
+  const view = $('#view-plays');
+  if (!document.hidden && view.classList.contains('active') && view.scrollTop < 100) playsTurn(refreshPlays);
+}
+setInterval(followPlays, 30000);
+document.addEventListener('visibilitychange', followPlays);
 
 /* ---------- Fiches ----------
    Chaque fiche ouverte (album, artiste, playlist) s'empile sur la précédente et ajoute une
