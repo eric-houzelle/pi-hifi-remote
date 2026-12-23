@@ -1,7 +1,8 @@
 """Écoutes : garde dans une base SQLite ce qui passe sur la chaîne.
 
 PlayRecorder reçoit les observations du lecteur (player_watch.py) et en déduit le temps
-réellement écouté ; PlayStore l'écrit. Module à part, sans D-Bus ni Chromium.
+réellement écouté ; PlayStore l'écrit, et relit l'historique page par page. Module à
+part, sans D-Bus ni Chromium.
 """
 import contextlib
 import json
@@ -45,6 +46,10 @@ MIN_LISTENED = 30    # secondes à écouter pour compter, ou la moitié d'un mor
 SAVE_EVERY = 20      # secondes entre deux écritures : un arrêt brutal ne perd pas davantage
 JITTER = 1.5         # écart toléré entre la position annoncée et l'horloge
 MAX_GAP = 30         # au-delà, on ne devine plus ce qui s'est passé entre deux observations
+MAX_PAGE = 200       # écoutes au plus par page de l'historique
+
+COLUMNS = ("id", "track_id", "title", "artist", "album", "artist_id", "album_id", "cover",
+           "duration", "started_at", "listened")
 
 
 class Play:
@@ -139,7 +144,10 @@ class PlayStore:
         with self._open() as db:
             if row is not None and not db.execute("UPDATE plays SET listened = ? WHERE id = ?",
                                                   (listened, row)).rowcount:
-                row = None  # la base a été remplacée pendant l'écoute
+                current = db.execute("SELECT play_id FROM current").fetchone()
+                if current != (row,):
+                    row = None  # la base a été remplacée pendant l'écoute
+                # Sinon la ligne a été retirée de l'historique : elle ne doit pas y revenir.
             if row is None and play.counts:
                 started = datetime.fromtimestamp(play.started_at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                 row = db.execute(
@@ -151,6 +159,29 @@ class PlayStore:
                        (row, json.dumps(t, ensure_ascii=False), play.started_at, play.listened,
                         play.position, play.playing, seen_at))
         play.row = row  # seulement une fois la transaction validée
+
+    def page(self, before=None, limit=50):
+        """Les écoutes enregistrées avant celle-ci, de la plus récente à la plus ancienne.
+
+        L'ordre est celui des identifiants : une page se retrouve même si l'écoute `before` a
+        été retirée, et une horloge remise à l'heure ne fait sauter aucune ligne.
+        """
+        limit = min(max(limit, 1), MAX_PAGE)
+        where, args = ("WHERE id < ?", (before,)) if before is not None else ("", ())
+        with self._open() as db:
+            rows = db.execute(f"SELECT {', '.join(COLUMNS)} FROM plays {where} ORDER BY id DESC LIMIT ?",
+                              (*args, limit + 1)).fetchall()
+        return {"plays": [dict(zip(COLUMNS, row)) for row in rows[:limit]], "more": len(rows) > limit}
+
+    def remove(self, play_id, started_at=None):
+        """Retire une écoute ; False si elle n'y est pas (ou plus).
+
+        SQLite redonne l'identifiant de la dernière écoute une fois celle-ci retirée :
+        `started_at` évite qu'une liste périmée retire l'écoute qui en a hérité.
+        """
+        with self._open() as db:
+            return db.execute("DELETE FROM plays WHERE id = ? AND started_at = COALESCE(?, started_at)",
+                              (play_id, started_at)).rowcount > 0
 
 
 class PlayRecorder:

@@ -116,6 +116,16 @@
   .hscroll::-webkit-scrollbar { display: none; }
   .hscroll .tile { width: 112px; flex: none; }
 
+  /* Écoutes : le morceau, et à côté de lui le bouton qui le retire */
+  .heard { display: flex; align-items: center; }
+  .heard .row { flex: 1; min-width: 0; }
+  .heard .remove { width: 44px; height: 48px; display: grid; place-items: center; flex: none; border-radius: 10px;
+    margin-right: -10px; color: var(--muted); }
+  .heard .remove:active { background: rgba(255,255,255,.08); color: var(--text); }
+  .heard .remove svg { width: 20px; height: 20px; fill: none; stroke: currentColor; }
+  #plays h2:first-child { margin-top: 6px; }
+  #plays-foot { text-align: center; }
+
   /* Recherche */
   .field { position: sticky; top: 0; z-index: 2; padding-bottom: 6px; background: linear-gradient(var(--bg) 80%, transparent); }
   .field input { width: 100%; height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel);
@@ -217,7 +227,7 @@
     height: calc(var(--tabs-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
     background: rgba(16,16,20,.92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
     border-top: 1px solid var(--line); }
-  nav.tabs button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  nav.tabs button { flex: 1; min-width: 0; white-space: nowrap; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
     font-size: 11px; color: var(--muted); }
   nav.tabs button svg { width: 24px; height: 24px; stroke: currentColor; fill: none; }
   nav.tabs button.active { color: var(--text); }
@@ -299,6 +309,12 @@
     <div class="chips" id="moods"></div>
     <div id="lib"><p class="empty">Chargement…</p></div>
   </section>
+
+  <!-- Écoutes -->
+  <section id="view-plays" class="view">
+    <div id="plays"></div>
+    <div id="plays-foot"><p class="empty">Chargement…</p></div>
+  </section>
 </main>
 
 <div class="sheet" id="sheet">
@@ -324,6 +340,7 @@
   <button data-view="search"><svg viewBox="0 0 24 24" stroke-width="1.8"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>Chercher</button>
   <button data-view="library"><svg viewBox="0 0 24 24" stroke-width="1.8"><path d="M4 4v16M9 4v16M14 4l6 16"/></svg>Ma musique</button>
   <button data-view="sound"><svg viewBox="0 0 24 24" stroke-width="1.8"><path d="M4 20v-6M4 10V4M12 20v-9M12 7V4M20 20v-4M20 12V4M2 14h4M10 7h4M18 16h4"/></svg>Son</button>
+  <button data-view="plays"><svg viewBox="0 0 24 24" stroke-width="1.8"><path d="M4.5 8.5A8.5 8.5 0 1 1 3.5 13M4 4v4.5h4.5M12 7.5V12l3 2"/></svg>Écoutes</button>
 </nav>
 
 <div class="karaoke" id="karaoke" role="dialog" aria-modal="true" aria-label="Paroles" data-kind="message" hidden>
@@ -364,11 +381,11 @@ function toast(msg, error) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = '', 2600);
 }
 
-async function api(path, body) {
-  const opts = body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
+async function api(path, body, method) {
+  const opts = body === undefined ? {method: method || 'GET'} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
   const r = await fetch(path, opts);
   const j = await r.json().catch(() => ({error: 'réponse illisible'}));
-  if (!r.ok) throw new Error(j.error || r.statusText);
+  if (!r.ok) throw Object.assign(new Error(j.error || r.statusText), {status: r.status});
   return j;
 }
 async function act(path, body, okMsg) {
@@ -383,6 +400,7 @@ document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + b.dataset.view));
   updateMini();
   if (b.dataset.view === 'library') loadLibrary();
+  if (b.dataset.view === 'plays') playsTurn(refreshPlays);
   onSoundTab(b.dataset.view === 'sound');
   if (b.dataset.view === 'search') setTimeout(() => $('#q').focus(), 50);
 });
@@ -582,6 +600,7 @@ const row = (img, title, sub, attrs, extra, round) => `
     ${sub ? `<span class="ellipsis muted" style="display:block;font-size:14px">${esc(sub)}</span>` : ''}</span>
     ${extra || ''}
   </button>`;
+const small = c => c ? c.replace(/\/\d+x\d+-/, '/120x120-') : null;
 const trackAttrs = t => `data-act="track" data-id="${esc(t.id)}" data-album="${esc(t.album_id || '')}" data-label="${esc(t.title)}"`;
 
 /* Un seul gestionnaire pour tous les éléments cliquables des listes */
@@ -652,6 +671,100 @@ function renderLibrary(filter) {
   const input = $('#albfilter');
   input.oninput = () => { const pos = input.selectionStart; renderLibrary(input.value); const n = $('#albfilter'); n.focus(); n.setSelectionRange(pos, pos); };
 }
+
+/* ---------- Écoutes ----------
+   Le serveur donne les heures en UTC : jours et heures sont calculés ici, à l'heure du téléphone.
+   Lectures et retraits passent l'un après l'autre : une page demandée avant un retrait ne
+   peut pas ramener l'écoute retirée. */
+let plays = null, playsMore = false, playsKey = null, playsDay = null, playsQueue = Promise.resolve();
+const playsTurn = job => playsQueue = playsQueue.then(job).catch(playsError);
+const playsFoot = $('#plays-foot');
+const playsObserver = new IntersectionObserver(entries => {
+  if (!plays || !playsMore || !entries.some(e => e.isIntersecting)) return;
+  playsObserver.unobserve(playsFoot);
+  playsTurn(morePlays);
+}, {root: $('#view-plays'), rootMargin: '0px 0px 600px'});
+
+function dayLabel(d) {
+  const now = new Date(), yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (d.toDateString() === now.toDateString()) return 'Aujourd\'hui';
+  if (d.toDateString() === yesterday.toDateString()) return 'Hier';
+  return d.toLocaleDateString('fr-FR', {weekday: 'long', day: 'numeric', month: 'long',
+    year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric'});
+}
+const playTime = p => new Date(p.started_at).toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'});
+function playsHtml(from) {
+  let day = from ? dayLabel(new Date(plays[from - 1].started_at)) : null, h = '';
+  for (const p of plays.slice(from)) {
+    const label = dayLabel(new Date(p.started_at));
+    if (label !== day) { h += `<h2>${esc(label)}</h2>`; day = label; }
+    h += `<div class="heard">${row(small(p.cover), p.title, p.artist, trackAttrs({...p, id: p.track_id}), `<span class="dur">${playTime(p)}</span>`)}
+      <button class="remove" data-remove="${p.id}" aria-label="Retirer ${esc(p.title)} des écoutes"><svg viewBox="0 0 24 24" stroke-width="1.8"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;
+  }
+  return h;
+}
+// `from` : premier élément pas encore affiché, quand une page vient s'ajouter en bas.
+function drawPlays(from = 0) {
+  const today = new Date().toDateString(), key = today + plays.map(p => p.id + p.started_at).join();
+  if (today !== playsDay) from = 0;  // minuit est passé : les jours déjà affichés ont changé de nom
+  if (key !== playsKey) {
+    playsKey = key; playsDay = today;
+    if (from) $('#plays').insertAdjacentHTML('beforeend', playsHtml(from)); else $('#plays').innerHTML = playsHtml(0);
+  }
+  playsFoot.innerHTML = playsMore ? LOADING : plays.length ? ''
+    : '<p class="empty">Aucune écoute pour le moment.<br>Les morceaux joués par la chaîne apparaîtront ici après 30 secondes d\'écoute, même quand cette page est fermée.</p>';
+  // Observé de nouveau : si le bas de la liste est encore à l'écran, la page suivante se charge.
+  playsObserver.unobserve(playsFoot); playsObserver.observe(playsFoot);
+}
+async function refreshPlays() {
+  let r;
+  try { r = await api('/api/plays'); }
+  catch (e) { if (plays) return; throw e; }  // la liste déjà affichée reste utile
+  // Les pages suivantes déjà chargées sont gardées, si rien ne manque entre elles et celle-ci.
+  const last = r.plays[r.plays.length - 1];
+  const joined = r.more && plays && plays.length && plays[0].id >= last.id;
+  const older = joined ? plays.filter(p => p.id < last.id) : [];
+  if (!older.length) playsMore = r.more;
+  plays = r.plays.concat(older);
+  drawPlays();
+}
+async function morePlays() {
+  const from = plays.length;
+  const r = await api('/api/plays' + (from ? '?before=' + plays[from - 1].id : ''));
+  plays = plays.concat(r.plays); playsMore = r.more;
+  drawPlays(from);
+}
+function playsError(e) {
+  playsObserver.unobserve(playsFoot);
+  playsFoot.innerHTML = `<p class="empty">${esc(e.message)}</p><button class="btn ghost" data-retry>Réessayer</button>`;
+}
+playsFoot.onclick = e => {
+  if (!e.target.closest('[data-retry]')) return;
+  playsFoot.innerHTML = LOADING;
+  playsTurn(plays ? morePlays : refreshPlays);
+};
+$('#plays').onclick = e => {
+  const b = e.target.closest('[data-remove]'); if (!b) return;
+  const p = plays.find(x => x.id === Number(b.dataset.remove));
+  if (!p || !confirm(`Retirer « ${p.title} », écouté à ${playTime(p)}, de l'historique ?`)) return;
+  playsTurn(async () => {
+    try { await api(`/api/plays/${p.id}?started_at=${encodeURIComponent(p.started_at)}`, undefined, 'DELETE'); }
+    catch (e) { if (e.status !== 404) { toast(e.message, true); return; } }  // 404 : déjà retirée ailleurs
+    plays = plays.filter(x => x.id !== p.id);
+    drawPlays();
+    toast('Écoute retirée');
+  });
+};
+// Un nouveau morceau arrive en tête : seulement si on la regarde, pour ne pas décaler la lecture.
+function followPlays() {
+  const view = $('#view-plays');
+  if (document.hidden || !view.classList.contains('active')) return;
+  if (view.scrollTop < 100) playsTurn(refreshPlays);
+  // Plus bas, seuls les titres des jours suivent : « Aujourd'hui » ne l'est plus après minuit.
+  else if (plays && new Date().toDateString() !== playsDay) playsTurn(() => drawPlays());
+}
+setInterval(followPlays, 30000);
+document.addEventListener('visibilitychange', followPlays);
 
 /* ---------- Fiches ----------
    Chaque fiche ouverte (album, artiste, playlist) s'empile sur la précédente et ajoute une
@@ -731,7 +844,6 @@ async function openPlaylist(id) {
   try {
     const p = await api('/api/playlist/' + id);
     const playable = p.tracks.filter(t => t.available).length;
-    const small = c => c ? c.replace(/\/\d+x\d+-/, '/120x120-') : null;
     fillSheet(page, `
       <div class="hero">
         <img src="${esc(p.cover)}" alt="">
