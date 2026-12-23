@@ -469,7 +469,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
 poll();
 
 function togglePlay() {
-  if (state) { state.status = state.status === 'Playing' ? 'Paused' : 'Playing'; state.position = position(); stateAt = Date.now(); render(); }
+  if (state) { state.position = position(); state.status = state.status === 'Playing' ? 'Paused' : 'Playing'; stateAt = Date.now(); render(); }
   act('/api/control', {action: 'toggle'});
 }
 $('#toggle').onclick = togglePlay;
