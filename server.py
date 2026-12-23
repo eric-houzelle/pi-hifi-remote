@@ -35,6 +35,7 @@ else:
     import websocket
 
     import sound
+import party
 import player_watch
 import plays
 from sleep_timer import SleepTimer
@@ -148,13 +149,15 @@ window.__remote = (() => {
     return user;
   }
 
-  async function gw(method, params) {
+  async function gw(method, params, retried) {
     await ensureUser();
     const r = await fetch(`/ajax/gw-light.php?method=${method}&input=3&api_version=1.0&api_token=${token}`,
                           {method: 'POST', credentials: 'include', body: JSON.stringify(params || {})});
     const j = await r.json();
     if (j.error && Object.keys(j.error).length) {
       token = null;
+      // The token expires after a while: a page left alone for hours needs a new one.
+      if (!retried && /TOKEN/.test(JSON.stringify(j.error))) return gw(method, params, true);
       throw new Error(method + ' : ' + JSON.stringify(j.error));
     }
     return j.results;
@@ -271,6 +274,31 @@ window.__remote = (() => {
                                                   radio: false, context: {ID: String(id), TYPE: kind + '_page'}});
       if (started === false) throw new Error('le lecteur Deezer a refusé de lancer la lecture');
       return true;
+    },
+
+    // Plays one track (or none) followed by a whole playlist, taken up after one of its
+    // tracks and looped: the music goes on even if this server stops. Returns the track
+    // that plays and the playlist's ids, or null when Deezer does not play that track.
+    async playParty(sngId, id, afterId) {
+      if (id === 'loved') id = (await ensureUser()).LOVEDTRACKS_ID;
+      let first = [];
+      if (sngId) {
+        let song;
+        try { song = await gw('song.getData', {sng_id: String(sngId)}); }
+        catch (e) { if (/DATA_ERROR/.test(e.message)) return null; throw e; }
+        first = playable([song]);
+        if (!first.length) return null;
+      }
+      let rest = [];
+      try { rest = playable((await listOf('playlist', id)).songs); }
+      catch (e) { if (!sngId) throw e; }
+      const next = rest.findIndex(t => String(t.SNG_ID) === String(afterId)) + 1;
+      const list = first.concat(rest.slice(next), rest.slice(0, next));
+      if (!list.length) return null;
+      const started = await window.dzPlayer.play({type: 'playlist', id: String(id), data: list, index: 0, autoplay: true,
+                                                  radio: false, context: {ID: String(id), TYPE: 'playlist_page'}});
+      if (started === false) return null;
+      return {track: track(list[0]), background: rest.map(t => String(t.SNG_ID))};
     },
 
     async playlist(id) {
@@ -462,6 +490,10 @@ def search(q):
     }
 
 
+def track_info(track_id):
+    return _track_item(deezer_api(f"/track/{int(track_id)}"))
+
+
 def album(album_id):
     a = deezer_api(f"/album/{int(album_id)}")
     item = _album_item(a)
@@ -495,6 +527,7 @@ if DEMO:
     chromium = demo_player.DemoPlayer(demo_player.parse_speed(os.environ.get("REMOTE_DEMO_SPEED") or "1"))
     mpris = demo_player.DemoMpris(chromium)
     search, album, artist = chromium.search, chromium.album, chromium.artist
+    track_info = chromium.track_info
 else:
     mpris = Mpris()
     chromium = Chromium(CDP_PORT)
@@ -670,11 +703,49 @@ def make_watcher():
     """
     if DEMO:  # observe in the simulated player's time, as often as in its real one
         interval = min(max(player_watch.INTERVAL / chromium.speed, 0.1), player_watch.INTERVAL)
-        return player_watch.PlayerWatcher(deezer_state, lambda: time.monotonic() * chromium.speed, interval)
+        return player_watch.PlayerWatcher(deezer_state, lambda: time.monotonic() * chromium.speed,
+                                          interval, chromium.speed)
     return player_watch.PlayerWatcher(deezer_state)
 
 
 watcher = make_watcher()
+
+
+soiree = party.Party(
+    launch=lambda track_id, playlist_id, after: chromium.call("playParty", track_id, playlist_id, after, timeout=30),
+    lookup=lambda track_id: track_info(track_id),
+    playlist=lambda playlist_id: chromium.call("playlist", playlist_id, timeout=30),
+    store=party.PartyStore(os.path.join(DATA_DIR, "party-demo.json" if DEMO else "party.json")),
+    clock=watcher.clock)
+
+
+def start_party():
+    """Take up the party of the previous process, and chain tracks from now on."""
+    soiree.restore()
+    watcher.follow(soiree.observe)
+
+
+def party_command(action, body):
+    if not isinstance(body, dict):
+        raise ValueError("requête invalide")
+    if action == "join":
+        return soiree.join(body.get("code"), body.get("name"))
+    if action == "propose":
+        return soiree.propose(body.get("token"), body.get("track_id"))
+    if action == "vote":
+        return soiree.vote(body.get("token"), body.get("id"), body.get("value"))
+    # The host's commands: like the rest of the remote, open to whoever knows the address.
+    if action == "start":
+        soiree.start(body.get("playlist_id"))
+    elif action == "stop":
+        soiree.stop()
+    elif action == "remove":
+        soiree.remove(body.get("id"))
+    elif action == "next":
+        soiree.skip()
+    else:
+        raise ValueError("action inconnue")
+    return soiree.host_view()
 
 
 def start_recording():
@@ -698,6 +769,9 @@ def control(action, value=None):
     try:
         if action == "seek":
             return chromium.call("seek", float(value))
+        if action == "next" and soiree.active:
+            soiree.skip()  # the guests' choice, not whatever follows in the player's queue
+            return True
         return chromium.call("control", action)
     except Unavailable:
         pass
@@ -765,6 +839,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(HTTPStatus.OK, fn())
         except Unavailable as exc:
             self._send(HTTPStatus.SERVICE_UNAVAILABLE, {"error": str(exc)})
+        except party.PartyError as exc:
+            self._send(exc.status, {"error": str(exc)})
         except (ValueError, KeyError, sound.SoundError) as exc:
             self._send(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         except Exception as exc:  # report, never crash the server
@@ -796,6 +872,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._guard(easyeffects.state)
         if path == "/api/spectrum":
             return self._spectrum()
+        if path == "/api/party":
+            return self._guard(soiree.host_view)
+        if path == "/api/party/events":
+            return self._party_events((q.get("token") or [None])[0])
         return self._static(path)
 
     def do_POST(self):
@@ -815,7 +895,38 @@ class Handler(BaseHTTPRequestHandler):
             return self._guard(lambda: play(body))
         if path == "/api/sound":
             return self._guard(lambda: sound_command(body))
+        if path.startswith("/api/party/"):
+            return self._guard(lambda: party_command(path.rsplit("/", 1)[1], body))
         return self._send(HTTPStatus.NOT_FOUND, {"error": "introuvable"})
+
+    def _party_events(self, token):
+        """Server-sent events: the party's queue, now and at every change.
+
+        With a guest's token the stream ends with the party; without one it goes on.
+        """
+        if token is not None:
+            try:
+                soiree.check(token)
+            except party.PartyError as exc:
+                return self._send(exc.status, {"error": str(exc)})
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.close_connection = True
+        version = None
+        try:
+            while True:
+                view, version = soiree.next_view(token, version)
+                if view is None:
+                    self.wfile.write(b": en attente\n\n")
+                else:
+                    self.wfile.write(("data: " + json.dumps(view, ensure_ascii=False) + "\n\n").encode())
+                self.wfile.flush()
+                if token is not None and view is not None and not view["active"]:
+                    return
+        except OSError:
+            pass
 
     def _spectrum(self):
         """Server-sent events: one spectrum frame every 50 ms while the page listens."""
@@ -868,6 +979,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     server.daemon_threads = True
+    start_party()
     start_recording()
     print(f"Télécommande Deezer sur http://{HOST}:{PORT}{' (démonstration)' if DEMO else ''}", flush=True)
     server.serve_forever()
