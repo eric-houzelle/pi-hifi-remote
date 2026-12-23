@@ -10,7 +10,7 @@ import time
 from collections import namedtuple
 
 INTERVAL = 2.0
-AFTER_END = 0.2   # lecture supplémentaire, juste après la fin prévue d'un morceau
+AFTER_END = 0.2   # secondes de `clock` entre la fin prévue d'un morceau et une lecture supplémentaire
 
 
 class Observation(namedtuple("Observation", "at status position track")):
@@ -66,8 +66,8 @@ class PlayerWatcher:
         seen = self.last
         if seen is None or not seen.playing or not seen.track:
             return self.interval
-        remaining = ((seen.track.get("duration") or 0) - seen.position) / self.speed
-        return min(remaining + AFTER_END, self.interval) if remaining > 0 else self.interval
+        remaining = (seen.track.get("duration") or 0) - seen.position
+        return min((remaining + AFTER_END) / self.speed, self.interval) if remaining > 0 else self.interval
 
     def poll(self):
         """Une lecture du lecteur. Ne lève jamais d'erreur : elles vont au journal."""

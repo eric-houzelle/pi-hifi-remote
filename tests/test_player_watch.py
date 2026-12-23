@@ -73,7 +73,7 @@ class PlayerWatcherTest(unittest.TestCase):
             self.assertAlmostEqual(self.watcher.delay(), expected)
         self.watcher.speed = 2
         self.poll(state(position=199))
-        self.assertAlmostEqual(self.watcher.delay(), 0.7)
+        self.assertAlmostEqual(self.watcher.delay(), 0.6)  # la marge aussi est dans le temps du lecteur
 
     def test_empty_player(self):
         self.poll(state(None, "Stopped"))

@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import demo_player
 import party
-from player_watch import PlayerWatcher
+from player_watch import Observation, PlayerWatcher
 
 EPOCH = 1_700_000_000
 BACKGROUND = "6001"  # 7005 (176 s), 7016 (334 s), 7002, 7019...
@@ -394,6 +394,31 @@ class PartyTest(unittest.TestCase):
         self.failure = None
         self.listen(2)
         self.assertEqual((self.playing(), self.player.call("state")["playing"]), ("7005", True))
+
+    def test_a_lasting_failure_is_logged_once(self):
+        self.player.call("play", "track", C)
+        self.listen(4)
+        self.party.start(BACKGROUND)
+        lea = self.party.join(self.party.host_view()["code"], "Léa")["token"]
+        for track in (A, B):
+            self.party.propose(lea, track)
+        self.failure = RuntimeError("Failed to fetch")
+        self.finish()
+        self.listen(60)  # rien ne joue : on réessaie à chaque lecture, sans remplir le journal
+        self.assertEqual(self.queue(), [A, B])
+        self.assertEqual(self.journal.getvalue().count("\n"), 3)  # les deux morceaux, puis la playlist
+        self.failure = None
+        self.listen(2)
+        self.assertEqual(self.playing(), A)
+
+    def test_a_player_that_plays_nothing_known(self):
+        self.begin()
+        self.failure = OSError("Chromium absent")
+        self.now += 200
+        self.party.observe(Observation(self.now, "Playing", 0, None))
+        self.failure = None
+        self.party.observe(Observation(self.now + 2, "Playing", 0, None))
+        self.assertEqual(self.launched[-1], "7016")
 
     def test_the_music_goes_on_after_the_party(self):
         lea, = self.begin("Léa")

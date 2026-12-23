@@ -311,9 +311,9 @@ class Party:
                     log(f"enchaînement impossible : {exc}")
                 self._failing = True
                 with self._changed:
-                    if seen.playing:
+                    self._due = not (seen.playing and seen.track)
+                    if not self._due:
                         self._settle(seen)  # le lecteur a enchaîné seul : on laisse finir ce morceau
-                    self._due = not seen.playing
 
     def _follow(self, seen):
         """Suit le morceau en cours ; vrai s'il faut en lancer un autre."""
@@ -392,7 +392,8 @@ class Party:
                 if entry is None:
                     raise
                 # Peut-être pas la faute du morceau : il reste en attente, pour la prochaine fois.
-                log(f"morceau {track_id} non lancé : {exc}")
+                if not self._failing:
+                    log(f"morceau {track_id} non lancé : {exc}")
                 failed.add(entry["id"])
                 continue
             if started is None and entry is None:
