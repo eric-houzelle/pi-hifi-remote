@@ -13,6 +13,8 @@ a remote control, over Wi-Fi.
   year, seek bar, previous / play / next, like button and an "Up next" queue.
   It also shows the source format and what the DAC actually receives, e.g.
   `Deezer FLAC 16 bits · 44,1 kHz → DAC 32 bits · 192 kHz (rééchantillonné)`.
+  A sleep timer (*Minuterie*) pauses playback after 15, 30 or 60 minutes; it
+  lives in the server process, so a restart clears it.
 - **Search** (*Chercher*): tracks, albums, artists, with album and artist pages.
 - **My music** (*Ma musique*): Flow and its moods, playlists and liked tracks
   (open, play or shuffle), followed artists and albums.
@@ -40,6 +42,8 @@ phone ──HTTP :8090──▶ server.py ──DevTools :9222──▶ Chromium
 - `sound.py`: EasyEffects control (GSettings and command line), the DAC's real
   output format read from `/proc/asound`, and the spectrum, computed with numpy
   from `pw-record`.
+- `sleep_timer.py`: the sleep timer, tested without Chromium or D-Bus by
+  `python3 -m unittest discover -s tests`.
 - `demo_player.py`, `demo_sound.py`: the simulated player of the demo mode (below).
 - `static/`: the interface, plain HTML/JS with no dependencies.
 
