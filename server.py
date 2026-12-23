@@ -651,6 +651,7 @@ def sound_summary():
 
 def current_state():
     state = playback_state()
+    read_at = state.pop("read_at", None)
     state["source"] = source_format(state["track"], state["quality"]) if state["mode"] == "full" else None
     state["dac"] = sound.dac_format()
     state["eq"] = sound_summary()
@@ -658,6 +659,8 @@ def current_state():
     state["ui"] = ui_version()
     if DEMO:
         state["demo"] = {"speed": chromium.speed}
+    # The rest can take a while to read: the page needs it to know where playback is now.
+    state["age"] = round(time.monotonic() - read_at, 3) if read_at is not None else 0
     return state
 
 
@@ -689,7 +692,7 @@ def playback_state():
     try:
         full = deezer_state()
         if full:
-            state.update(full)
+            state.update(full, read_at=time.monotonic())
             return state
     except Unavailable as exc:
         state["message"] = str(exc)
@@ -697,7 +700,8 @@ def playback_state():
         state["message"] = f"Lecteur Deezer : {exc}"
     try:
         m = mpris.state()
-        state.update(mode="basic", status=m["status"], position=m["position"], duration=m["duration"])
+        state.update(mode="basic", status=m["status"], position=m["position"], duration=m["duration"],
+                     read_at=time.monotonic())
         if m["title"]:
             state["track"] = {"title": m["title"], "artist": m["artist"], "album": m["album"],
                               "cover": hires_cover(m["artist"], m["album"]) or cover_url(m)}
