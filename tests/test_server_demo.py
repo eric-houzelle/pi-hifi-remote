@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import re
 import sys
 import types
 import unittest
@@ -90,8 +91,9 @@ class RealServerTest(unittest.TestCase):
         self.assertIn('await window.__remote.playIn("album", "a\\"b", null, false); })()', sent)
 
     def test_the_demo_answers_every_call_of_the_page_script(self):
-        for name in demo_player.DemoPlayer.CALLS:
-            self.assertRegex(self.server.PAGE_JS, rf"(?m)^    (async )?{name}\(")
+        methods = self.server.PAGE_JS.partition("\n  return {\n")[2]
+        names = re.findall(r"(?m)^    (?:async )?(\w+)\(.*\) \{$", methods)
+        self.assertCountEqual(names, demo_player.DemoPlayer.CALLS)
 
 
 if __name__ == "__main__":

@@ -70,8 +70,9 @@ def _picture(seed):
 
 
 def _fold(text):
-    """Minuscules sans accents, pour chercher comme on tape."""
-    return "".join(c for c in unicodedata.normalize("NFD", text.lower()) if not unicodedata.combining(c))
+    """Minuscules sans accents ni apostrophe courbe (celle des claviers de téléphone)."""
+    text = unicodedata.normalize("NFD", text.lower().replace("’", "'"))
+    return "".join(c for c in text if not unicodedata.combining(c))
 
 
 def _pick(item, *keys):

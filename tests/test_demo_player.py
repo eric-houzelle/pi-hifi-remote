@@ -195,6 +195,8 @@ class DemoPlayerTest(unittest.TestCase):
         self.assertEqual(set(r), {"tracks", "albums", "artists", "playlists"})
         self.assertEqual(r, self.player.search("ecluse"))
         self.assertTrue(r["tracks"])
+        self.assertTrue(self.player.search("l'écluse")["tracks"])
+        self.assertEqual(self.player.search("l’écluse"), self.player.search("l'écluse"))
         self.assertEqual(set(r["tracks"][0]), {"id", "title", "artist", "album", "album_id", "cover", "duration"})
         artist = self.player.call("library")["artists"][0]
         r = self.player.search(artist["name"])
