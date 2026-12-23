@@ -26,6 +26,7 @@ WAIT = 4.0             # secondes laissées à LRCLIB avant de répondre sans el
 FETCH_TIMEOUT = 10.0   # secondes par demande, qui finit en arrière-plan pour la fois suivante
 MISS_TTL = 7 * 86400   # une absence de paroles est redemandée après une semaine
 MAX_GAP = 3            # secondes d'écart entre deux durées d'un même morceau
+MAX_ASKED = 3600       # secondes : LRCLIB refuse (erreur 400) une demande de durée plus longue
 
 NOTHING = {"kind": "none", "lines": [], "source": None}
 KINDS = ("synced", "plain", "instrumental", "none")
@@ -64,7 +65,7 @@ def fetch_json(path, params, clock=time.monotonic):
 # --------------------------------------------------------------------------
 # Est-ce le même morceau ?
 # --------------------------------------------------------------------------
-_REMASTER = (r"(?:[0-9]{4}\s*-?\s*)?(?:digital(?:ly)?\s+)?remaster(?:ed|is[ée]e?)?"
+_REMASTER = (r"(?:version\s+)?(?:[0-9]{4}\s*-?\s*)?(?:digital(?:ly)?\s+)?remaster(?:ed|is[ée]e?)?"
              r"(?:\s+version)?(?:\s*(?:-|in|en)?\s*[0-9]{4})?(?:\s+version)?")
 _FEAT = r"(?:feat|ft|featuring)\b\.?\s+"
 _NAMES = r"(?:(?!\s[-–—/]\s)[^()\[\]])+"   # s'arrête avant « (Live) » ou « - Live »
@@ -206,8 +207,9 @@ class LyricsFinder:
 
     def _look_up(self, wanted):
         for title in dict.fromkeys((wanted.title, wanted.cleaned)):
-            params = {"track_name": title, "artist_name": wanted.artist, "album_name": wanted.album,
-                      "duration": round(wanted.duration)}
+            params = {"track_name": title, "artist_name": wanted.artist, "album_name": wanted.album}
+            if round(wanted.duration) <= MAX_ASKED:
+                params["duration"] = round(wanted.duration)
             record = self.fetch("/api/get", {k: v for k, v in params.items() if v})
             found = _read_record(record) if wanted.accepts(record) else None
             if found:

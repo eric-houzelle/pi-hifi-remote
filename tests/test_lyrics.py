@@ -100,8 +100,8 @@ class MatchingTest(LyricsCase):
         for title in ("Le Seau percé (Remastered 2011)", "Le Seau percé (2011 Remaster)", "Le Seau percé [Remastered]",
                       "Le Seau percé - Remastered 2011", "Le Seau percé - 2009 Digital Remaster",
                       "Le Seau percé (2011 - Remaster)", "Le Seau percé (Remastered Version)",
-                      "Le Seau percé (Remasterisé en 2011)", "Le Seau percé (feat. Mme Pelle)",
-                      "Le Seau percé feat. Mme Pelle", "Le Seau percé ft. Mme Pelle",
+                      "Le Seau percé (Remasterisé en 2011)", "Le Seau percé (Version remasterisée)",
+                      "Le Seau percé (feat. Mme Pelle)", "Le Seau percé feat. Mme Pelle", "Le Seau percé ft. Mme Pelle",
                       "Le Seau percé (feat. Mme Pelle) [Remastered 2011]", "LE SEAU PERCE"):
             with self.subTest(title=title):
                 self.assertEqual(self.kind({}, title=title), "synced")
@@ -141,6 +141,13 @@ class MatchingTest(LyricsCase):
         for duration, kind in ((197, "synced"), (203.0, "synced"), (196.9, "none"), (204, "none"), (None, "none"),
                                ("200", "none")):
             self.assertEqual(self.kind({"duration": duration}), kind, duration)
+
+    def test_a_track_longer_than_an_hour_is_asked_without_its_duration(self):
+        def exact(params):  # LRCLIB répond par une erreur 400 au-delà de 3600 s
+            return lyrics.LyricsUnavailable("erreur 400") if params.get("duration", 0) > 3600 else None
+        for theirs, kind in ((4000, "synced"), (3000, "none")):
+            with self.subTest(theirs=theirs), tempfile.TemporaryDirectory() as self.folder:
+                self.assertEqual(self.find(FakeLrclib(exact, [record(duration=theirs)]), duration=4001)["kind"], kind)
 
     def test_the_exact_answer_is_checked_too(self):
         self.assertEqual(self.find(FakeLrclib(record(duration=230))), NOTHING)
