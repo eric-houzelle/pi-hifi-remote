@@ -1,0 +1,53 @@
+/* Vue « Paroles » : par-dessus tout le reste, sauf les messages */
+.karaoke { position: fixed; inset: 0; z-index: 15; display: grid; background: var(--bg);
+  grid-template: "head" auto "body" minmax(0, 1fr) "foot" auto / minmax(0, 1fr);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.karaoke[hidden] { display: none; }
+.demo .karaoke { top: var(--demo-h); padding-top: 0; }
+
+.karaoke-head { grid-area: head; display: flex; align-items: center; gap: 4px; min-width: 0; padding: 6px 18px 6px 8px; }
+.karaoke-close { width: 44px; height: 44px; display: grid; place-items: center; flex: none; border-radius: 50%; }
+.karaoke-close:active { background: rgba(255,255,255,.08); }
+.karaoke-close svg { width: 28px; height: 28px; fill: none; stroke: var(--text); stroke-width: 2; }
+.karaoke-head .text { min-width: 0; }
+.karaoke-head .t { font-weight: 700; }
+.karaoke-head .s { font-size: 13px; color: var(--muted); }
+
+.karaoke-foot { grid-area: foot; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 8px 12px 12px; }
+.karaoke-foot output { min-width: 62px; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; }
+.karaoke-foot .chip { min-height: 44px; }
+.karaoke:not([data-kind="synced"]) .karaoke-foot { display: none; }
+
+.karaoke-body { grid-area: body; position: relative; }
+#karaoke-lines { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 18px;
+  font-size: clamp(28px, 7.5vw, 40px); line-height: 1.25; scrollbar-width: none; }
+#karaoke-lines::-webkit-scrollbar { display: none; }
+.karaoke-resume { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); box-shadow: 0 8px 24px rgba(0,0,0,.6); }
+.karaoke-resume[hidden] { display: none; }
+
+/* La place d'une ligne est celle de sa grande taille : rien ne bouge quand la ligne en cours change */
+/* De quoi amener la première et la dernière ligne au centre ; en marge intérieure, la zone déborderait sur les réglages */
+[data-kind="synced"] #karaoke-lines::before, [data-kind="synced"] #karaoke-lines::after { content: ""; display: block; height: 50vh; }
+.karaoke-line { display: block; width: 100%; padding: .22em 0; text-align: center; font-weight: 700; overflow-wrap: anywhere;
+  opacity: .35; transform: scale(.72); transition: opacity .3s, transform .3s; }
+.karaoke-line.on { opacity: 1; transform: none; color: var(--accent); }
+
+[data-kind="plain"] #karaoke-lines { font-size: clamp(20px, 5.4vw, 28px); line-height: 1.5; text-align: center; padding-bottom: 24px; }
+[data-kind="plain"] #karaoke-lines p { margin: 0; min-height: .8em; overflow-wrap: anywhere; }
+
+[data-kind="message"] #karaoke-lines { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+  font-size: clamp(20px, 5.4vw, 28px); text-align: center; color: var(--muted); }
+[data-kind="message"] #karaoke-lines p { margin: 0; }
+[data-kind="message"] #karaoke-lines .btn { font-size: 16px; }
+
+/* Lu de loin : grand écran, ou téléphone posé en paysage */
+@media (orientation: landscape), (min-width: 700px) {
+  #karaoke-lines { font-size: clamp(40px, min(6.5vw, 13vh), 130px); }
+  [data-kind="plain"] #karaoke-lines, [data-kind="message"] #karaoke-lines { font-size: clamp(28px, min(4vw, 8vh), 72px); }
+}
+/* Peu de hauteur : les réglages montent à côté du titre */
+@media (orientation: landscape) and (max-height: 500px) {
+  .karaoke { grid-template: "head foot" auto "body body" minmax(0, 1fr) / minmax(0, 1fr) auto; }
+  .karaoke-foot { padding: 6px 12px; }
+}
+@media (prefers-reduced-motion: reduce) { .karaoke-line { transition: none; } }
